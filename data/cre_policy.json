@@ -1,0 +1,129 @@
+{
+  "_source": "s.6 of the cre-credit design",
+  "ltv_ceiling_improved": {
+    "value": "0.85",
+    "label": "US supervisory ceiling reference (12 CFR 34 Subpart D App. A; unverified until R0-2)",
+    "id": "P1"
+  },
+  "desk_ltv_limit": {
+    "value": "0.85",
+    "label": "desk policy choice",
+    "id": "P3"
+  },
+  "desk_dscr_min": {
+    "value": "1.25",
+    "label": "desk policy choice",
+    "id": "P4"
+  },
+  "desk_debt_yield_min": {
+    "value": "0.09",
+    "label": "desk policy choice",
+    "id": "P5"
+  },
+  "flags": {
+    "dscr_below_floor": {
+      "value": "1.00",
+      "label": "desk policy choice",
+      "id": "F1"
+    },
+    "dscr_drop": {
+      "value": "0.20",
+      "label": "desk policy choice",
+      "id": "F2"
+    },
+    "occupancy_drop": {
+      "value": "0.10",
+      "label": "desk policy choice",
+      "id": "F3"
+    },
+    "maturity_near_months": {
+      "value": "12",
+      "label": "desk policy choice",
+      "id": "F4"
+    },
+    "payment_not_current": {
+      "label": "desk policy choice",
+      "id": "F5"
+    },
+    "special_servicing": {
+      "label": "desk policy choice",
+      "id": "F6"
+    },
+    "modified": {
+      "label": "desk policy choice",
+      "id": "F7"
+    }
+  },
+  "sizing": {
+    "dscr": "1.25",
+    "ltv": "0.85",
+    "debt_yield": "0.09",
+    "label": "desk policy choice"
+  },
+  "structures": {
+    "S1": {
+      "rate_add": "0",
+      "amortization_years": "30",
+      "term_years": "5",
+      "reserve_months": "0",
+      "dscr_covenant": "1.25",
+      "rate_type": "fixed",
+      "label": "desk policy choice"
+    },
+    "S2": {
+      "rate_add": "0.0025",
+      "amortization_years": "25",
+      "term_years": "10",
+      "reserve_months": "6",
+      "dscr_covenant": "1.30",
+      "rate_type": "fixed",
+      "label": "desk policy choice"
+    }
+  },
+  "sensitivity": {
+    "noi": [
+      "-0.10",
+      "-0.20"
+    ],
+    "cap_rate_bp": [
+      "50",
+      "100"
+    ],
+    "rate_bp": [
+      "100",
+      "200"
+    ],
+    "refinance_amortization_years": "30",
+    "label": "desk policy choice"
+  },
+  "outcome_rule_first_match_wins": [
+    {
+      "outcome": "not graded (liquidated)",
+      "when": "status note L<a>_liquidated says liquidated"
+    },
+    {
+      "outcome": "not graded (defeased)",
+      "when": "status note L<a>_defeased says defeased"
+    },
+    {
+      "outcome": "not completed (data missing)",
+      "when": "L<a>_dscr is a note (not computed)"
+    },
+    {
+      "outcome": "decline to refinance",
+      "when": "flag F1, F5 or F6 raised in the latest month"
+    },
+    {
+      "outcome": "watch-list",
+      "when": "flag F2, F3, F4 or F7 raised in the latest month"
+    },
+    {
+      "outcome": "refinance with conditions",
+      "when": "DSCR below desk_dscr_min, or LTV above desk_ltv_limit, or LTV not computed, or neither structure sized at or above the current balance"
+    },
+    {
+      "outcome": "renew / refinance as proposed",
+      "when": "none of the above"
+    }
+  ]
+}
