@@ -1,0 +1,6 @@
+cre-credit/
+__pycache__/
+*.pyc
+*.xlsx
+!tests/fixtures/synthetic/*.xlsx
+!cache/market/synthetic/*.xlsx
