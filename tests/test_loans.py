@@ -240,10 +240,7 @@ class LoansTests(unittest.TestCase):
         self.assertTrue(note.get("value_bool"))
 
     def test_unknown_code_raises(self):
-        try:
-            from crecredit import abs as abs_mod
-        except Exception:
-            self.skipTest("abs module not available")
+        from crecredit import abs as abs_mod
         with self.assertRaises(errors.UnknownCode):
             abs_mod.decode("propertyTypeCode", "XX")
 
