@@ -28,6 +28,7 @@ from . import (
     policy,
     property_mode,
     rows,
+    units,
 )
 from . import render_loan, render_property
 
@@ -592,6 +593,23 @@ def _summary(mode: str, checked: dict, calcs_rows: list[dict], archive: Path, pr
     return lines
 
 
+def _calc_currency(mode: str, data_rows: list[dict]) -> str:
+    if mode == "property":
+        row = next((item for item in data_rows if item.get("id") == "prop_currency"), None)
+        return str(row.get("quote") or "") if row else ""
+    return "USD"
+
+
+def _set_calc_units(calcs: list[dict], currency: str) -> None:
+    for row in calcs:
+        value = row.get("value")
+        row["unit"] = (
+            units.calc_unit(str(row.get("id", "")), currency)
+            if value is not None and value != ""
+            else ""
+        )
+
+
 def run(now=None) -> None:
     run_dir = paths.run_dir()
     request = _load_json(run_dir / "request.json", "request.json missing")
@@ -620,6 +638,7 @@ def run(now=None) -> None:
     calcs = compute(mode, data_rows, request, pol)
     prefix = _prefix(request) if mode == "loan" else "prop"
     calcs = _merge_rows([calcs, _fallback_rows(request, manifest)])
+    _set_calc_units(calcs, _calc_currency(mode, data_rows))
     csv_writer.write_calcs(run_dir / "calcs.csv", calcs)
     data_csv_rows = csv_writer.read_data(run_dir / "data.csv")
     calcs_csv_rows = csv_writer.read_calcs(run_dir / "calcs.csv")
