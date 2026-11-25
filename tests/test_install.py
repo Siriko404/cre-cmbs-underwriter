@@ -14,6 +14,15 @@ from tempfile import TemporaryDirectory
 from tests.helpers import repo_root
 
 
+def _chmod_tree(root: Path, *, writable: bool) -> None:
+    for path in (root, *root.rglob("*")):
+        mode = stat.S_IMODE(path.stat().st_mode)
+        if writable:
+            path.chmod(mode | stat.S_IWUSR)
+        else:
+            path.chmod(mode & ~(stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH))
+
+
 def _run_installer(args: list[str], *, cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess:
     return subprocess.run(
         [sys.executable, str(cwd / "install.py"), *args],
@@ -54,6 +63,7 @@ class InstallerTests(unittest.TestCase):
                 ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc"),
             )
             target = repo_copy / "cache" / "property" / "usd_office.json"
+            _chmod_tree(repo_copy, writable=True)
             data = target.read_bytes()
             target.write_bytes(data + b" ")
 
@@ -93,6 +103,31 @@ class InstallerTests(unittest.TestCase):
             self.assertTrue(sibling.is_file())
             self.assertTrue(contact_file.is_file())
             self.assertTrue(marker.is_file())
+
+    def test_uninstall_from_readonly_source(self):
+        with TemporaryDirectory() as tmp:
+            tmp_path = Path(tmp)
+            repo_copy = tmp_path / "repo_copy"
+            shutil.copytree(
+                repo_root(),
+                repo_copy,
+                ignore=shutil.ignore_patterns(".git", "__pycache__", "*.pyc"),
+            )
+            _chmod_tree(repo_copy, writable=False)
+
+            home = tmp_path / "home"
+            env = self._base_env(home)
+            proc = _run_installer(["--agents", "claude"], cwd=repo_copy, env=env)
+            self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+
+            skill_dir = home / ".claude" / "skills" / "cre-credit"
+            self.assertTrue((skill_dir / "SKILL.md").is_file())
+
+            proc_u = _run_installer(
+                ["--uninstall", "--agents", "claude"], cwd=repo_copy, env=env
+            )
+            self.assertEqual(proc_u.returncode, 0, proc_u.stdout + proc_u.stderr)
+            self.assertFalse(skill_dir.exists())
 
     def test_bad_args_exit2(self):
         with TemporaryDirectory() as tmp:

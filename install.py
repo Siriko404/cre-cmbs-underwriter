@@ -9,6 +9,7 @@ import json
 import os
 import platform
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -90,6 +91,13 @@ def _ignore_pycache(_src: str, names: list[str]) -> set[str]:
     return {n for n in names if n == "__pycache__" or n.endswith(".pyc")}
 
 
+def _make_user_writable(root: Path) -> None:
+    for path in (root, *root.rglob("*")):
+        mode = stat.S_IMODE(path.stat().st_mode)
+        if not mode & stat.S_IWUSR:
+            path.chmod(mode | stat.S_IWUSR)
+
+
 def install_to(dest: Path) -> None:
     if dest.exists():
         shutil.rmtree(dest)
@@ -99,6 +107,7 @@ def install_to(dest: Path) -> None:
         src_sub = REPO_ROOT / sub
         if src_sub.is_dir():
             shutil.copytree(src_sub, dest / sub, ignore=_ignore_pycache)
+    _make_user_writable(dest)
 
 
 def uninstall_from(dest: Path) -> tuple[bool, str]:
