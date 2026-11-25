@@ -206,13 +206,15 @@ def _table_rows(
                 continue
             printed = raw.strip()
             suppressed = printed == "**"
+            scale = Decimal("0.01") if table == _TABLES[0] else Decimal(1)
+            unit = "ratio" if table == _TABLES[0] else "CAD"
             if suppressed:
                 value = None
                 reliability = None
                 reliability_cell = None
             else:
                 try:
-                    value = _parse_printed(printed)
+                    value = _parse_printed(printed) * scale
                 except ValueError as exc:
                     raise ValueError(
                         "{0}: value cell {1} is not numeric: {2!r}".format(
@@ -235,14 +237,15 @@ def _table_rows(
                 "cell": ref,
                 "printed": printed,
                 "value": value,
-                "scale": 1,
+                "scale": scale,
+                "unit": unit,
                 "reliability_cell": reliability_cell,
                 "reliability": reliability,
                 "suppressed": suppressed,
-                "header": _column_header(
+                "column_header": _column_header(
                     cells, first_data_row, column, row
                 ),
-                "zone": cells.get("A{0}".format(row)).strip(),
+                "row_label": cells.get("A{0}".format(row)).strip(),
                 "period": period,
             })
     return rows
@@ -252,23 +255,16 @@ def _shown_file(xlsx_path: Path, run_dir: Path) -> str:
     try:
         return xlsx_path.resolve().relative_to(run_dir.resolve()).as_posix()
     except ValueError:
-        candidate = run_dir / xlsx_path.name
-        try:
-            same = (
-                candidate.is_file()
-                and candidate.resolve().read_bytes()
-                == xlsx_path.resolve().read_bytes()
-            )
-        except OSError:
-            same = False
-        return xlsx_path.name if same else xlsx_path.as_posix()
+        return str(xlsx_path)
 
 
 def cells(xlsx_path: Path, run_dir: Path) -> list[dict]:
     """Return one ``cell`` row per value in Tables 1.1.1/1.1.2.
 
     Both October periods, every zone, aggregate and Total column are covered.
-    A suppressed cell has ``value=None`` and ``suppressed=True``.
+    A suppressed cell has ``value=None`` and ``suppressed=True``.  Row keys
+    follow the canonical ``cite`` cell shape: ``row_label``, ``column_header``
+    and ``period``.
     """
     xlsx_path = Path(xlsx_path)
     run_dir = Path(run_dir)
@@ -293,7 +289,7 @@ def cells(xlsx_path: Path, run_dir: Path) -> list[dict]:
 
 
 def summary(cells: list[dict]) -> dict:
-    """Latest-period Total-zone rents and total vacancy from the cell rows."""
+    """Latest-period Total-zone cell rows for rents, vacancy and context."""
     periods = sorted({
         row.get("period") for row in cells if row.get("kind") == "cell"
     })
@@ -301,14 +297,14 @@ def summary(cells: list[dict]) -> dict:
         raise ValueError("no CMHC periods to summarise")
     latest = periods[-1]
 
-    def find(sheet: str, bedroom: str) -> Decimal:
+    def find(sheet: str, bedroom: str) -> dict:
         found = [
             row for row in cells
             if row.get("kind") == "cell"
             and row.get("sheet") == sheet
-            and row.get("zone") == _TOTAL_ZONE
+            and row.get("row_label") == _TOTAL_ZONE
             and row.get("period") == latest
-            and row.get("header", "").split(" | ")[-1] == bedroom
+            and row.get("column_header", "").split(" | ")[-1] == bedroom
             and not row.get("suppressed")
             and row.get("value") is not None
         ]
@@ -317,7 +313,7 @@ def summary(cells: list[dict]) -> dict:
                 "CMHC cell not found exactly once: {0} / {1} / {2} / {3}"
                 .format(sheet, _TOTAL_ZONE, latest, bedroom)
             )
-        return found[0]["value"]
+        return found[0]
 
     return {
         "one_bed_rent": find(_TABLES[1], "1 Bedroom"),

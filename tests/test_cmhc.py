@@ -50,17 +50,68 @@ class CmhcTests(unittest.TestCase):
                 for bedroom in fx.BEDROOMS:
                     for period in fx.PERIODS:
                         row = self.row(table, zone, bedroom, period)
+                        self.assertNotIn("zone", row)
+                        self.assertNotIn("header", row)
                         self.assertEqual(row["sheet"], table)
-                        self.assertEqual(row["zone"], zone)
+                        self.assertEqual(row["row_label"], zone)
                         self.assertEqual(row["period"], period)
                         self.assertEqual(
-                            row["header"], "{0} | {1}".format(period, bedroom)
+                            row["column_header"],
+                            "{0} | {1}".format(period, bedroom),
                         )
                         self.assertEqual(row["file"], self.relative)
-                        self.assertEqual(row["scale"], 1)
+                        self.assertEqual(
+                            row["scale"],
+                            Decimal("0.01") if table == fx.TABLES[0]
+                            else Decimal(1),
+                        )
                         self.assertEqual(
                             row["cell"], fx.cell_ref(zone, bedroom, period)
                         )
+
+    def test_scale_and_units(self):
+        vacancy = self.row(
+            fx.TABLES[0], fx.ZONES[0], fx.BEDROOMS[0], fx.PERIODS[0]
+        )
+        self.assertEqual(vacancy["printed"], "0.7")
+        self.assertEqual(vacancy["scale"], Decimal("0.01"))
+        self.assertEqual(vacancy["value"], Decimal("0.007"))
+        self.assertEqual(vacancy["unit"], "ratio")
+        self.assertEqual(vacancy["reliability_cell"], "C8")
+
+        rent = self.row(fx.TABLES[1], "Total", "1 Bedroom", "Oct-25")
+        self.assertEqual(rent["printed"], "1,250")
+        self.assertEqual(rent["scale"], Decimal(1))
+        self.assertEqual(rent["value"], Decimal(1250))
+        self.assertEqual(rent["unit"], "CAD")
+        self.assertEqual(rent["reliability_cell"], "I12")
+
+        for table in fx.TABLES:
+            scale = Decimal("0.01") if table == fx.TABLES[0] else Decimal(1)
+            unit = "ratio" if table == fx.TABLES[0] else "CAD"
+            for zone in fx.ZONES:
+                for bedroom in fx.BEDROOMS:
+                    for period in fx.PERIODS:
+                        row = self.row(table, zone, bedroom, period)
+                        self.assertEqual(row["scale"], scale)
+                        self.assertEqual(row["unit"], unit)
+                        if not row["suppressed"]:
+                            printed = Decimal(
+                                fx.printed(
+                                    table, zone, bedroom, period
+                                ).replace(",", "")
+                            )
+                            self.assertEqual(row["value"], printed * scale)
+
+    def test_file_outside_run_dir(self):
+        outside = self.tmp / "outside" / fx.SAMPLE.name
+        outside.parent.mkdir(parents=True)
+        outside.write_bytes(fx.SAMPLE.read_bytes())
+        same_name = self.run_dir / fx.SAMPLE.name
+        same_name.write_bytes(fx.SAMPLE.read_bytes())
+        rows = cmhc.cells(outside, self.run_dir)
+        self.assertEqual(len(rows), 100)
+        self.assertTrue(all(row["file"] == str(outside) for row in rows))
 
     def test_suppressed_cells(self):
         found = [row for row in self.cells if row["suppressed"]]
@@ -98,7 +149,7 @@ class CmhcTests(unittest.TestCase):
     def test_header_joined(self):
         row = self.row("Table 1.1.2", "Total", "2 Bedroom", "Oct-25")
         self.assertEqual(row["cell"], "L12")
-        self.assertEqual(row["header"], "Oct-25 | 2 Bedroom")
+        self.assertEqual(row["column_header"], "Oct-25 | 2 Bedroom")
 
     def test_header_no_pane(self):
         variant = fx.write_workbook(
@@ -106,17 +157,36 @@ class CmhcTests(unittest.TestCase):
         )
         plain = cmhc.cells(variant, self.run_dir)
         self.assertEqual(len(plain), len(self.cells))
-        pane_headers = {row["id"]: row["header"] for row in self.cells}
-        no_pane_headers = {row["id"]: row["header"] for row in plain}
+        pane_headers = {
+            row["id"]: row["column_header"] for row in self.cells
+        }
+        no_pane_headers = {
+            row["id"]: row["column_header"] for row in plain
+        }
         self.assertEqual(no_pane_headers, pane_headers)
 
     def test_summary(self):
         summary = cmhc.summary(self.cells)
         self.assertEqual(summary["latest_period"], "Oct-25")
         self.assertEqual(summary["total_zone"], "Total")
-        self.assertEqual(summary["one_bed_rent"], Decimal(1250))
-        self.assertEqual(summary["two_bed_rent"], Decimal(1370))
-        self.assertEqual(summary["total_vacancy"], Decimal("3.7"))
+        expected = {
+            "one_bed_rent": self.row(
+                fx.TABLES[1], "Total", "1 Bedroom", "Oct-25"
+            ),
+            "two_bed_rent": self.row(
+                fx.TABLES[1], "Total", "2 Bedroom", "Oct-25"
+            ),
+            "total_vacancy": self.row(
+                fx.TABLES[0], "Total", "Total", "Oct-25"
+            ),
+        }
+        for key, row in expected.items():
+            self.assertEqual(summary[key], row, key)
+            self.assertEqual(summary[key]["id"], row["id"])
+            self.assertEqual(summary[key]["kind"], "cell")
+        self.assertEqual(summary["one_bed_rent"]["value"], Decimal(1250))
+        self.assertEqual(summary["two_bed_rent"]["value"], Decimal(1370))
+        self.assertEqual(summary["total_vacancy"]["value"], Decimal("0.037"))
 
 
 if __name__ == "__main__":
