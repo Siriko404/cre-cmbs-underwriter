@@ -111,12 +111,12 @@ def load_rows(data_csv: Path) -> list[dict]:
                 raise errors.StepFailed(
                     "finish", "invalid XML locator for {0}".format(row.get("id", ""))
                 )
-            asset, level, property_index, element, _ = match.groups()
+            asset, _, property_index, element, _ = match.groups()
             row.update({
                 "kind": "xml",
                 "file": row.get("source"),
                 "asset_number": asset,
-                "level": level,
+                "level": "property" if property_index is not None else "loan",
                 "element": element,
                 "raw_text": row.get("quote", ""),
                 "scale": 1,

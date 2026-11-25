@@ -15,7 +15,7 @@ from decimal import Decimal
 from pathlib import Path
 from unittest import mock
 
-from crecredit import check_steps, csv_writer, failclosed, fetch_steps, finish_steps, handoff, paths
+from crecredit import check_steps, csv_writer, failclosed, fetch_steps, finish_steps, handoff, loans, paths, policy
 from tests.helpers import temp_workdir
 
 REPO = Path(__file__).resolve().parents[1]
@@ -157,6 +157,63 @@ class FinishLoanTests(unittest.TestCase):
             self.assertEqual(loaded["M_111_B3"]["kind"], "cell")
             self.assertEqual(loaded["prop_value"]["kind"], "input")
             self.assertEqual(loaded["policy_x"]["kind"], "input")
+
+    def test_loaded_property_xml_rows_compute_loan_measures(self):
+        with temp_workdir() as tmp:
+            run = Path(tmp) / "run"
+            run.mkdir()
+
+            def xml_row(row_id, element, value=None, quote=""):
+                return {
+                    "id": row_id,
+                    "value": value,
+                    "unit": "USD" if value is not None else "",
+                    "class": "filed",
+                    "source": "sources/abs/a.xml",
+                    "locator": "asset=6/P0/{0}@202610".format(element),
+                    "quote": quote,
+                    "as_of": "2026-10-31",
+                }
+
+            csv_writer.write_data(run / "data.csv", [
+                {
+                    "id": "L6_reportPeriodEndScheduledLoanBalanceAmount",
+                    "value": Decimal("10000000"), "unit": "USD", "class": "filed",
+                    "source": "sources/abs/a.xml",
+                    "locator": "asset=6/loan/reportPeriodEndScheduledLoanBalanceAmount@202610",
+                    "quote": "10000000", "as_of": "2026-10-31",
+                },
+                xml_row("L6_P0_mostRecentNetOperatingIncomeAmount", "mostRecentNetOperatingIncomeAmount", Decimal("1000000")),
+                xml_row("L6_P0_mostRecentDebtServiceAmount", "mostRecentDebtServiceAmount", Decimal("800000")),
+                xml_row("L6_P0_mostRecentPhysicalOccupancyPercentage", "mostRecentPhysicalOccupancyPercentage", Decimal("0.95")),
+                xml_row("L6_P0_mostRecentValuationAmount", "mostRecentValuationAmount", Decimal("15000000")),
+                xml_row("L6_P0_mostRecentDebtServiceCoverageCode", "mostRecentDebtServiceCoverageCode", quote="F"),
+            ])
+            loaded = {
+                row["id"]: row
+                for row in finish_steps.load_rows(run / "data.csv")
+            }
+            self.assertEqual(loaded["L6_P0_mostRecentNetOperatingIncomeAmount"]["level"], "property")
+            self.assertEqual(loaded["L6_P0_mostRecentNetOperatingIncomeAmount"]["property_index"], 0)
+            aggregate = {
+                row["id"]: row
+                for row in loans.aggregate("L6", list(loaded.values()), None)
+            }
+            self.assertEqual(aggregate["L6_noi"]["value"], Decimal("1000000"))
+            self.assertEqual(aggregate["L6_ds"]["value"], Decimal("800000"))
+            self.assertEqual(aggregate["L6_dscr"]["value"], Decimal("1.25"))
+            self.assertEqual(aggregate["L6_occupancy"]["value"], Decimal("0.95"))
+            self.assertEqual(aggregate["L6_valuation"]["value"], Decimal("15000000"))
+            computed = {
+                row["id"]: row
+                for row in finish_steps.compute(
+                    "loan", list(loaded.values()),
+                    {"mode": "loan", "asset": "6", "as_of": "2026-10-31"},
+                    policy.load(),
+                )
+            }
+            self.assertEqual(computed["L6_noi"]["value"], Decimal("1000000"))
+            self.assertEqual(computed["L6_ltv"]["value"], Decimal("10000000") / Decimal("15000000"))
 
     def test_loan_outputs_and_sections(self):
         with temp_workdir() as tmp, cache_env():
