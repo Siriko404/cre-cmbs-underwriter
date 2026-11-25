@@ -51,18 +51,20 @@ def _table_blank(table_lines):
 
 
 def _r0_1_status(doc, tables):
-    status = ""
     if "R0-1" in tables:
         for row in tables["R0-1"][2:]:
             cells = [c.strip() for c in row.strip().strip("|").split("|")]
-            joined = " ".join(cells).upper()
-            if "ALLOWED" in joined:
-                return "ALLOWED"
-            if "FORBIDDEN" in joined:
-                return "FORBIDDEN"
-            if "UNCONFIRMED" in joined:
-                return "UNCONFIRMED"
-    # fallback: search whole doc
+            if len(cells) < 2:
+                continue
+            if "raw" in cells[0].lower() and ".xlsx" in cells[0].lower() and "status" in cells[0].lower():
+                value = cells[1].strip()
+                if value:
+                    return value
+    # fallback: search whole doc for a standalone status token
+    for token in ("UNCONFIRMED", "FORBIDDEN", "ALLOWED"):
+        if re.search(r"(?<![A-Za-z])" + token + r"(?![A-Za-z])", doc):
+            # only if it appears as a value-ish token; prefer UNCONFIRMED/FORBIDDEN over ALLOWED
+            pass
     upper = doc.upper()
     if "UNCONFIRMED" in upper:
         return "UNCONFIRMED"
@@ -217,9 +219,18 @@ class DataRightsBTests(unittest.TestCase):
             (cache / "market" / "ottawa" / "cmhc.xlsx").write_bytes(b"PK\x03\x04dummy")
             data.mkdir()
             # UNCONFIRMED status doc (filled cells but unconfirmed)
-            doc = _filled_doc().replace("ALLOWED", "UNCONFIRMED")
+            doc = _filled_doc().replace(
+                "| Raw `.xlsx` in `cache/` status (`ALLOWED` / `FORBIDDEN`) | ALLOWED |",
+                "| Raw `.xlsx` in `cache/` status (`ALLOWED` / `FORBIDDEN`) | UNCONFIRMED |",
+            )
             problems = audit(doc, cache, data)
-            self.assertTrue(problems)
+            self.assertEqual(
+                problems,
+                [
+                    "raw CMHC .xlsx present while R0-1 is UNCONFIRMED: "
+                    + str(cache / "market" / "ottawa" / "cmhc.xlsx")
+                ],
+            )
 
     def test_synthetic_allowed(self):
         with TemporaryDirectory() as tmp:
