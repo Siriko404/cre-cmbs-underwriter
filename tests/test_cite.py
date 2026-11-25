@@ -128,6 +128,35 @@ class PinCheckTests(unittest.TestCase):
             "LOAN #6 Summary",
             "Loan 6 is an office property",
             "6 | Office | 2026-01-01",
+            "6 | 2026-01-01 | NAP | NAP | 1",
+        ]
+        (self.run_dir / FILE).write_text("\n".join(lines) + "\n", encoding="utf-8")
+        passages = "\n".join([
+            "## P1 (file: {0}, lines 1-2)".format(FILE),
+            "1: LOAN #6 Summary",
+            "2: Loan 6 is an office property",
+            "## P2 (file: {0}, lines 3-4)".format(FILE),
+            "3: # | Phase I Report Date | Phase II Report Date | "
+            "Engineering Report Date | # of Properties",
+            "4: 6 | 2026-01-01 | NAP | NAP | 1",
+            "",
+        ])
+        (self.run_dir / "passages.md").write_text(passages, encoding="utf-8")
+        row = text_row(
+            "L6_phase1", 4, "6 | 2026-01-01 | NAP | NAP | 1",
+            column="Phase I Report Date",
+        )
+        row["passage_id"] = "P2"
+        self.assertEqual(cite.check_text(row, self.run_dir), (True, ""))
+        bad = dict(row, column="Bogus Report Date")
+        self.assertEqual(cite.check_text(bad, self.run_dir),
+                         (False, "column not valid"))
+
+    def test_short_header_rejected(self):
+        lines = [
+            "LOAN #6 Summary",
+            "Loan 6 is an office property",
+            "6 | Office | 2026-01-01",
             "6 | 2026-01-01 | NAP",
         ]
         (self.run_dir / FILE).write_text("\n".join(lines) + "\n", encoding="utf-8")
@@ -146,9 +175,7 @@ class PinCheckTests(unittest.TestCase):
             column="Phase I Report Date",
         )
         row["passage_id"] = "P2"
-        self.assertEqual(cite.check_text(row, self.run_dir), (True, ""))
-        bad = dict(row, column="Bogus Report Date")
-        self.assertEqual(cite.check_text(bad, self.run_dir),
+        self.assertEqual(cite.check_text(row, self.run_dir),
                          (False, "column not valid"))
 
     def test_xml_non_numeric_raw_text(self):

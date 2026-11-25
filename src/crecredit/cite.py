@@ -15,6 +15,7 @@ import zipfile
 from decimal import Decimal, DecimalException
 from pathlib import Path
 
+from . import prospectus
 from . import rows
 from .mathx import constant
 
@@ -457,7 +458,6 @@ def check_cell(row, run_dir) -> tuple[bool, str]:
     return True, ""
 
 
-_ANNEX_HEADER_FIRST = frozenset({"#", "loan no.", "loan #"})
 _PASSAGE_LINE = re.compile(r"^\s*(\d+):\s*(.*)$")
 
 
@@ -488,26 +488,27 @@ def _passage_rows(run_dir, passage_id):
 
 def _check_passage_column(passage, quote, column, printed):
     header_cells = None
+    quote_cells = None
     for _, text in passage:
         if " | " not in text:
             continue
         cells = [cell.strip() for cell in text.split(" | ")]
-        if cells and cells[0].strip(" :").lower() in _ANNEX_HEADER_FIRST:
-            header_cells = cells
+        if norm(text) == norm(quote):
+            quote_cells = cells
             break
+        if (len(cells) >= 5
+                and prospectus.is_header_label(cells[0].strip(" :"))):
+            header_cells = cells
+    if quote_cells is None:
+        return False, "column not valid"
     if header_cells is None or column not in header_cells:
         return False, "column not valid"
     index = header_cells.index(column)
-    for _, text in passage:
-        if norm(text) != norm(quote) or " | " not in text:
-            continue
-        cells = [cell.strip() for cell in text.split(" | ")]
-        if index >= len(cells) or not cells[index]:
-            return False, "column not valid"
-        if isinstance(printed, str) and printed.strip() not in cells[index]:
-            return False, "column not valid"
-        return True, ""
-    return False, "column not valid"
+    if index >= len(quote_cells) or not quote_cells[index]:
+        return False, "column not valid"
+    if isinstance(printed, str) and printed.strip() not in quote_cells[index]:
+        return False, "column not valid"
+    return True, ""
 
 
 def check_text(row, run_dir) -> tuple[bool, str]:
