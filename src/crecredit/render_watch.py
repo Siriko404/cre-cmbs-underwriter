@@ -204,17 +204,7 @@ def _month_result(prefix: str, month: str, xml_rows: list[dict],
         prefix, normalized + aggregate + split_rows + text_rows, share
     )
     status = loans.status(prefix, normalized, codes)
-    rate_rows = []
-    rate_id = prefix + "_rate"
-    rate_source_id = prefix + "_reportPeriodInterestRatePercentage"
-    rate_source = next(
-        (row for row in normalized if row["id"] == rate_source_id), None
-    )
-    rate_value = _decimal(rate_source.get("value")) if rate_source else None
-    if rate_value is not None:
-        rate_rows.append(rows.derived(
-            rate_id, rate_value, [rate_source_id], rate_source_id, "ratio"
-        ))
+    rate_rows = finish_steps.rate_row(prefix, normalized)
     base = normalized + text_rows
     measures = cre_measures.measures(
         prefix, base + aggregate + split_rows + annualization + status,

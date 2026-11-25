@@ -300,6 +300,18 @@ def _no_prospectus_rows(prefix: str, result: list[dict], split: bool) -> list[di
     return missing + result
 
 
+def rate_row(prefix: str, xml_rows: list[dict]) -> list[dict]:
+    """Identity row for the latest filing's current rate, shared by loan and watch."""
+    source_id = prefix + "_reportPeriodInterestRatePercentage"
+    source = next((row for row in xml_rows if row.get("id") == source_id), None)
+    value = _decimal(source.get("value")) if source else None
+    if value is None:
+        return []
+    return [rows.derived(
+        prefix + "_rate", value, [source_id], source_id, "ratio"
+    )]
+
+
 def _compute_loan(data_rows: list[dict], request: dict, pol: dict) -> list[dict]:
     prefix = _prefix(request)
     xml_rows = _latest_xml(data_rows, prefix)
@@ -333,20 +345,21 @@ def _compute_loan(data_rows: list[dict], request: dict, pol: dict) -> list[dict]
         prefix, xml_rows + aggregate + split_rows + text_rows, share
     )
     status = loans.status(prefix, xml_rows, codes)
+    rate_rows = rate_row(prefix, xml_rows)
     base = data_rows
     measures = cre_measures.measures(prefix, base + aggregate + split_rows + annualization + status, pol, "loan")
     sensitivity = cre_sensitivity.sensitivity(
-        prefix, base + aggregate + split_rows + annualization + status + measures, pol
+        prefix, base + aggregate + split_rows + annualization + status + rate_rows + measures, pol
     )
     structures = cre_structures.structures(
         prefix,
-        base + aggregate + split_rows + annualization + status + measures + sensitivity,
+        base + aggregate + split_rows + annualization + status + rate_rows + measures + sensitivity,
         pol,
         "loan",
     )
     result = _merge_rows([
-        aggregate, split_rows, share_fallback, annualization, status, measures,
-        sensitivity, structures,
+        aggregate, split_rows, share_fallback, annualization, status, rate_rows,
+        measures, sensitivity, structures,
     ])
     no_prospectus = bool(request.get("_no_prospectus"))
     if no_prospectus:
