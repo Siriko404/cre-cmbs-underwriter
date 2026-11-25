@@ -1,5 +1,6 @@
 """Data-rights gate for DAT-02 (R0 tables and CMHC raw assets)."""
 
+import html
 import json
 import os
 import re
@@ -75,6 +76,46 @@ def _r0_1_status(doc, tables):
     return ""
 
 
+
+def _first_sheet_a1(path):
+    try:
+        with zipfile.ZipFile(path) as zf:
+            sheet_names = sorted(
+                n for n in zf.namelist()
+                if re.search(r"xl/worksheets/sheet\d+\.xml", n)
+            )
+            if not sheet_names:
+                sheet_names = [
+                    n for n in zf.namelist()
+                    if n.endswith(".xml") and "sheet" in n.lower()
+                ]
+            if not sheet_names:
+                return ""
+            xml = zf.read(sheet_names[0]).decode("utf-8", "ignore")
+            m = re.search(r'<c r="A1"(?:\s[^>]*)?>(.*?)</c>', xml, re.S)
+            if not m:
+                return ""
+            cell = m.group(1)
+            tag = m.group(0)
+            if 't="s"' in tag:
+                vm = re.search(r"<v>(\d+)</v>", cell)
+                if vm and "xl/sharedStrings.xml" in zf.namelist():
+                    idx = int(vm.group(1))
+                    ss = zf.read("xl/sharedStrings.xml").decode("utf-8", "ignore")
+                    sis = re.findall(r"<si>(.*?)</si>", ss, re.S)
+                    if idx < len(sis):
+                        tm = re.search(r"<t[^>]*>(.*?)</t>", sis[idx], re.S)
+                        if tm:
+                            return html.unescape(tm.group(1)).strip()
+                return ""
+            tm = re.search(r"<t[^>]*>(.*?)</t>", cell, re.S)
+            if tm:
+                return html.unescape(tm.group(1)).strip()
+            return ""
+    except Exception:
+        return ""
+
+
 def _is_exempt(path, cache_dir, data_dir):
     parts = path.parts
     synthetic = False
@@ -91,20 +132,7 @@ def _is_exempt(path, cache_dir, data_dir):
         synthetic = True
     if not synthetic:
         return False
-    # workbook carries marker?
-    try:
-        with zipfile.ZipFile(path) as zf:
-            for info in zf.infolist():
-                try:
-                    data = zf.read(info)
-                except Exception:
-                    continue
-                text = data.decode("utf-8", "ignore")
-                if "SYNTHETIC TEST FIXTURE - NOT CMHC DATA" in text:
-                    return True
-    except Exception:
-        return False
-    return False
+    return _first_sheet_a1(path) == "SYNTHETIC TEST FIXTURE - NOT CMHC DATA"
 
 
 def _xlsx_files(cache_dir, data_dir):
@@ -238,7 +266,14 @@ class DataRightsBTests(unittest.TestCase):
             data = Path(tmp) / "data"
             (cache / "market" / "synthetic").mkdir(parents=True)
             with zipfile.ZipFile(cache / "market" / "synthetic" / "cmhc.xlsx", "w") as zf:
-                zf.writestr("marker.txt", "SYNTHETIC TEST FIXTURE - NOT CMHC DATA")
+                zf.writestr(
+                    "xl/worksheets/sheet1.xml",
+                    '<?xml version="1.0" encoding="UTF-8"?>'
+                    '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+                    '<sheetData><row r="1"><c r="A1" t="inlineStr"><is><t>'
+                    "SYNTHETIC TEST FIXTURE - NOT CMHC DATA"
+                    "</t></is></c></row></sheetData></worksheet>",
+                )
             data.mkdir()
             doc = _filled_doc().replace("ALLOWED", "UNCONFIRMED")
             problems = audit(doc, cache, data)
