@@ -85,19 +85,16 @@ class SecHttpTests(unittest.TestCase):
             diffs = [b - a for a, b in zip(times, times[1:])]
             self.assertTrue(diffs, "no requests recorded")
             self.assertGreaterEqual(min(diffs), 0.5 - 0.01)
-            try:
-                from tests.evidence import write_evidence
+            from tests.evidence import write_evidence
 
-                write_evidence(
-                    "dat03_sec_http",
-                    {
-                        "header_ok": 10,
-                        "min_spacing_s": float(min(diffs)),
-                        "retries_before_exit": 3,
-                    },
-                )
-            except Exception:
-                pass
+            write_evidence(
+                "dat03_sec_http",
+                {
+                    "header_ok": 10,
+                    "min_spacing_s": float(min(diffs)),
+                    "retries_before_exit": 3,
+                },
+            )
         finally:
             srv.close()
 
