@@ -63,10 +63,21 @@ def _write_checked(run_dir: Path, payload: dict) -> None:
     )
 
 
+def _filing_month(value) -> str | None:
+    if isinstance(value, datetime):
+        value = value.date()
+    if isinstance(value, date):
+        return "{0:04d}{1:02d}".format(value.year, value.month)
+    parsed = loans.parse_date(value)
+    if parsed is None:
+        return None
+    return "{0:04d}{1:02d}".format(parsed.year, parsed.month)
+
+
 def _month_str(value) -> str:
-    d = _as_date(value)
-    if d is not None:
-        return "{0:04d}{1:02d}".format(d.year, d.month)
+    month = _filing_month(value)
+    if month is not None:
+        return month
     digits = "".join(ch for ch in str(value) if ch.isdigit())
     return digits[-6:] if len(digits) >= 6 else digits
 
@@ -74,8 +85,10 @@ def _month_str(value) -> str:
 def _row_suffix(month) -> str:
     if month is None:
         return ""
-    digits = "".join(ch for ch in str(month) if ch.isdigit())
-    return "_M" + (digits[-6:] if len(digits) >= 6 else digits)
+    formatted = _filing_month(month)
+    if formatted is None:
+        raise errors.StepFailed("check", "reportingPeriodEndDate is not a date")
+    return "_M" + formatted
 
 
 def _decode_coded(asset):
@@ -162,7 +175,10 @@ def _xml_rows_for_asset(run_dir: Path, asset_str: str, as_of=None):
         rel_path = path.relative_to(run_dir).as_posix()
         month = None if idx == latest_index else end_raw
         suffix = _row_suffix(month)
-        generated = loans.rows_for(run_dir, rel_path, asset_str, asset, month=month)
+        generated = loans.rows_for(run_dir, rel_path, asset_str, asset)
+        if suffix:
+            for row in generated:
+                row["id"] = row["id"] + suffix
         present = {row["id"] for row in generated}
         for level, index, element, raw_text, description in decoded:
             if level == "property":
