@@ -1,0 +1,592 @@
+"""CHECK step: validate fetched rows and write run/data.csv."""
+
+from __future__ import annotations
+
+import json
+from datetime import date, datetime
+from decimal import Decimal
+from pathlib import Path
+
+from . import abs as abs_mod
+from . import cite, csv_writer, errors, loans, paths, policy, property_mode, rows
+from . import cmhc
+
+
+def _xml_rows_for_run(run_dir: Path, request: dict):
+    asset_str = str(request.get("asset"))
+    return _xml_rows_for_asset(run_dir, asset_str)
+
+
+def _load_json(path: Path, missing_ok: bool = False):
+    if not path.is_file():
+        if missing_ok:
+            return None
+        raise errors.StepFailed("check", "{0} missing".format(path.name))
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, json.JSONDecodeError):
+        raise errors.StepFailed("check", "malformed {0}".format(path.name))
+
+
+def _as_date(value):
+    if isinstance(value, date) and not isinstance(value, datetime):
+        return value
+    if isinstance(value, datetime):
+        return value.date()
+    if isinstance(value, str):
+        try:
+            return date.fromisoformat(value)
+        except ValueError:
+            return None
+    return None
+
+
+def _current_round(run_dir: Path) -> int:
+    checked_path = run_dir / "checked.json"
+    if not checked_path.is_file():
+        return 0
+    try:
+        data = json.loads(checked_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, json.JSONDecodeError):
+        return 0
+    if not isinstance(data, dict):
+        return 0
+    value = data.get("round", 0)
+    if isinstance(value, bool) or not isinstance(value, int):
+        return 0
+    return value
+
+
+def _write_checked(run_dir: Path, payload: dict) -> None:
+    (run_dir / "checked.json").write_text(
+        json.dumps(payload, default=str), encoding="utf-8"
+    )
+
+
+def _month_str(value) -> str:
+    d = _as_date(value)
+    if d is not None:
+        return "{0:04d}{1:02d}".format(d.year, d.month)
+    digits = "".join(ch for ch in str(value) if ch.isdigit())
+    return digits[-6:] if len(digits) >= 6 else digits
+
+
+def _decode_coded(asset) -> None:
+    loan = asset.get("loan", {}) if isinstance(asset, dict) else {}
+    properties = asset.get("properties", []) if isinstance(asset, dict) else []
+    for container in [loan] + [p for p in properties if isinstance(p, dict)]:
+        for element, raw in list(container.items()):
+            if element in abs_mod._load_codes()["fields"]:
+                abs_mod.decode(element, raw)
+
+
+def _xml_unit(element: str) -> str:
+    low = element.lower()
+    if "percentage" in low:
+        return "ratio"
+    if "code" in low:
+        return ""
+    if "date" in low:
+        return ""
+    if "amount" in low or "balance" in low or "valuation" in low:
+        return "USD"
+    return ""
+
+
+def _xml_rows_for_asset(run_dir: Path, asset_str: str):
+    abs_dir = run_dir / "sources" / "abs"
+    files = sorted(abs_dir.glob("*.xml"))
+    if not files:
+        raise errors.StepFailed("check", "no ABS-EE xml files found")
+    # parse all, get end dates
+    parsed_list = []
+    for path in files:
+        parsed = loans.parse(path)
+        if asset_str not in parsed:
+            raise errors.StepFailed(
+                "check",
+                "Asset '{0}' not found in {1}".format(asset_str, path.name),
+            )
+        asset = parsed[asset_str]
+        _decode_coded(asset)
+        end_raw = asset.get("loan", {}).get("reportingPeriodEndDate")
+        if isinstance(end_raw, dict):
+            end_raw = end_raw.get("raw_text", end_raw)
+        if isinstance(end_raw, str):
+            end_raw = end_raw.strip()
+        end_date = _as_date(end_raw)
+        parsed_list.append((path, asset, end_date, end_raw))
+
+    # determine latest by end_date (fallback filename)
+    latest_index = 0
+    latest_date = parsed_list[0][2]
+    for idx, item in enumerate(parsed_list[1:], start=1):
+        d = item[2]
+        if latest_date is None or (d is not None and d > latest_date):
+            latest_date = d
+            latest_index = idx
+
+    rel_base = run_dir
+    all_rows = []
+    file_as_of = {}
+    for idx, (path, asset, end_date, end_raw) in enumerate(parsed_list):
+        rel_path = path.relative_to(run_dir).as_posix()
+        month = None if idx == latest_index else end_raw
+        generated = loans.rows_for(run_dir, rel_path, asset_str, asset, month=month)
+        # fix file field to relative path (rows_for uses passed file)
+        for r in generated:
+            r["file"] = rel_path
+        all_rows.extend(generated)
+        as_of_iso = end_date.isoformat() if end_date is not None else str(end_raw)
+        file_as_of[rel_path] = (as_of_iso, _month_str(end_raw if end_raw is not None else end_date))
+    # attach as_of month info via closure later; store on rows? We'll handle in conversion using file_as_of
+    return all_rows, file_as_of
+
+
+def _convert_xml_row(row: dict, asset_str, file_as_of: dict) -> dict:
+    asset_str = row.get("asset_number", asset_str)
+    element = row.get("element")
+    level = row.get("level")
+    file = row.get("file")
+    as_of_iso, month = file_as_of[file]
+    if level == "property":
+        index = row.get("property_index")
+        locator = "asset={0}/P{1}/{2}@{3}".format(asset_str, index, element, month)
+    else:
+        locator = "asset={0}/loan/{1}@{2}".format(asset_str, element, month)
+    return {
+        "id": row.get("id"),
+        "value": row.get("value"),
+        "unit": _xml_unit(element),
+        "class": "filed",
+        "source": file,
+        "locator": locator,
+        "quote": row.get("raw_text", ""),
+        "as_of": as_of_iso,
+    }
+
+
+def _prospectus_as_of(run_dir: Path, request: dict, manifest) -> str:
+    if isinstance(manifest, dict):
+        pros = manifest.get("prospectus")
+        if isinstance(pros, dict):
+            for key in ("filing_date", "date", "as_of", "reporting_date"):
+                if pros.get(key):
+                    return str(pros.get(key))
+        if isinstance(pros, str) and pros:
+            # try sibling manifest? no date available
+            pass
+    if request.get("as_of") is not None:
+        return str(request.get("as_of"))
+    return ""
+
+
+def _loan_mode(run_dir: Path, request: dict, now):
+    asset_str = str(request.get("asset"))
+    manifest = _load_json(run_dir / "sources" / "manifest.json", missing_ok=True)
+    prospectus = None
+    if isinstance(manifest, dict):
+        prospectus = manifest.get("prospectus")
+
+    # XML rows
+    xml_rows, file_as_of = _xml_rows_for_run(run_dir, request)
+
+    # AI rows
+    rows_path = run_dir / "rows.json"
+    ai_rows_raw = []
+    if rows_path.is_file():
+        data = _load_json(rows_path, missing_ok=False)
+        if not isinstance(data, dict):
+            raise errors.StepFailed("check", "malformed rows.json")
+        raw = data.get("rows", [])
+        if not isinstance(raw, list):
+            raise errors.StepFailed("check", "malformed rows.json")
+        ai_rows_raw = raw
+    else:
+        if prospectus is None:
+            ai_rows_raw = []
+        else:
+            raise errors.StepFailed("check", "rows.json missing")
+
+    ai_text_rows = []
+    for r in ai_rows_raw:
+        if not isinstance(r, dict):
+            raise errors.StepFailed("check", "malformed rows.json")
+        ai_text_rows.append({
+            "id": r.get("id"),
+            "kind": "text",
+            "file": r.get("file"),
+            "lines_ref": r.get("lines_ref"),
+            "quote": r.get("quote"),
+            "printed": r.get("printed"),
+            "scale": r.get("scale"),
+            "value": r.get("value"),
+            "column": r.get("column"),
+        })
+
+    all_rows = xml_rows + ai_text_rows
+    # decode coded fields already done; check rows
+    kept_rows, rejected = cite.check_rows(all_rows, run_dir)
+
+    # uncovered lines
+    lines_path = run_dir / "sources" / "prospectus" / "lines.txt"
+    cited = set()
+    for r in kept_rows:
+        if r.get("kind") == "text":
+            lr = r.get("lines_ref")
+            if isinstance(lr, int):
+                cited.add(lr)
+    # passages.md line numbers
+    passages_path = run_dir / "passages.md"
+    passage_line_nums = set()
+    if passages_path.is_file():
+        for line in passages_path.read_text(encoding="utf-8").splitlines():
+            # lines in passages.md are like "12: text"
+            stripped = line.strip()
+            # match leading number followed by colon
+            if ":" in stripped:
+                head = stripped.split(":", 1)[0].strip()
+                if head.isdigit():
+                    passage_line_nums.add(int(head))
+    uncovered = []
+    if lines_path.is_file():
+        lines = lines_path.read_text(encoding="utf-8").splitlines()
+        for num in sorted(passage_line_nums):
+            if not (1 <= num <= len(lines)):
+                continue
+            content = lines[num - 1]
+            is_table = " | " in content
+            has_digit = any(ch.isdigit() for ch in content)
+            if not (is_table or has_digit):
+                continue
+            if num in cited:
+                continue
+            uncovered.append(num)
+
+    new_round = _current_round(run_dir) + 1
+    if new_round > 2:
+        # should have been caught earlier, but guard
+        raise errors.UserStop(
+            "CHECK refused: maximum of 2 rounds reached. Fix or remove "
+            "remaining rejected rows manually, or restart the run."
+        )
+
+    rejected_list = [{"id": r.get("id"), "reason": reason} for r, reason in rejected]
+
+    _write_checked(run_dir, {
+        "round": new_round,
+        "kept": [r.get("id") for r in kept_rows],
+        "set_aside": rejected_list,
+        "uncovered_lines": uncovered,
+        "warnings": [],
+    })
+
+    # round 1 with rejections -> no data.csv
+    if new_round == 1 and rejected:
+        print("CHECK round 1: {0} kept, {1} rejected; fix rows.json and rerun check once".format(
+            len(kept_rows), len(rejected)))
+        return
+
+    # write data.csv
+    as_of_policy = str(request.get("as_of", ""))
+    data_rows = []
+    for r in kept_rows:
+        if r.get("kind") == "xml":
+            data_rows.append(_convert_xml_row(r, asset_str, file_as_of))
+        elif r.get("kind") == "text":
+            # prospectus row
+            lr = r.get("lines_ref")
+            locator = "lines.txt:{0}".format(lr)
+            pros_as_of = _prospectus_as_of(run_dir, request, manifest)
+            # unit
+            field = None
+            rid = str(r.get("id", ""))
+            # derive field from id suffix
+            for f in ("whole_cutoff_balance", "whole_original_balance", "dscr_uw_ps",
+                      "appraised_value", "appraisal_date", "phase1", "phase2", "pca",
+                      "sponsor", "largest_tenant_ps"):
+                if rid.endswith("_" + f):
+                    field = f
+                    break
+            if field in ("whole_cutoff_balance", "whole_original_balance", "appraised_value"):
+                unit = "USD"
+            elif field == "dscr_uw_ps":
+                unit = "x"
+            else:
+                unit = ""
+            data_rows.append({
+                "id": r.get("id"),
+                "value": r.get("value"),
+                "unit": unit,
+                "class": "filed",
+                "source": r.get("file"),
+                "locator": locator,
+                "quote": r.get("quote", ""),
+                "as_of": pros_as_of,
+            })
+    # policy rows
+    try:
+        pol = policy.load()
+    except Exception:
+        pol = {}
+    data_rows.extend(policy.data_rows(pol, as_of_policy))
+
+    csv_writer.write_data(run_dir / "data.csv", data_rows)
+
+
+def _property_mode(run_dir: Path, request: dict, now):
+    # load rows.json
+    rows_path = run_dir / "rows.json"
+    if not rows_path.is_file():
+        raise errors.UserStop("No interview answers found: run the property interview first (rows.json missing).")
+    data = _load_json(rows_path, missing_ok=False)
+    if not isinstance(data, dict):
+        raise errors.StepFailed("check", "malformed rows.json")
+    answers = data.get("answers", {})
+    if not isinstance(answers, dict):
+        answers = {}
+    confirmed = bool(data.get("confirmed", False))
+
+    as_of_raw = request.get("as_of")
+    as_of_date = _as_date(as_of_raw)
+    if as_of_date is None:
+        as_of_date = date.today()
+    as_of_str = as_of_raw if isinstance(as_of_raw, str) else as_of_date.isoformat()
+
+    errors_list, warnings = property_mode.validate(answers, as_of_date)
+
+    interactive = request.get("answers") is None
+
+    new_round = _current_round(run_dir) + 1
+    if errors_list:
+        # counts as round
+        if new_round > 2:
+            raise errors.UserStop(
+                "CHECK refused: maximum of 2 rounds reached. Fix or remove "
+                "remaining rejected rows manually, or restart the run."
+            )
+        _write_checked(run_dir, {
+            "round": new_round,
+            "kept": [],
+            "set_aside": [],
+            "uncovered_lines": [],
+            "warnings": warnings,
+        })
+        msg = "\n".join(errors_list)
+        if interactive:
+            raise errors.UserStop(msg)
+        else:
+            raise errors.StepFailed("check", msg)
+
+    # no errors
+    echo = property_mode.echo_table(answers)
+    print(echo)
+    for w in warnings:
+        print(w)
+
+    if interactive and not confirmed:
+        prompt = "Confirm these user-stated inputs (reply 'confirm' to proceed, or list corrections; one correction pass allowed):"
+        print(prompt)
+        raise errors.UserStop(prompt)
+
+    # confirmed or --answers: count round
+    if new_round > 2:
+        raise errors.UserStop(
+            "CHECK refused: maximum of 2 rounds reached. Fix or remove "
+            "remaining rejected rows manually, or restart the run."
+        )
+    # CMHC
+    cmhc_rows = []
+    # find workbook
+    workbook_path = None
+    if request.get("workbook"):
+        candidate = run_dir / str(request.get("workbook"))
+        if candidate.is_file():
+            workbook_path = candidate
+    if workbook_path is None:
+        cmhc_dir = run_dir / "sources" / "cmhc"
+        if cmhc_dir.is_dir():
+            xlsx_files = sorted(cmhc_dir.glob("*.xlsx"))
+            if xlsx_files:
+                workbook_path = xlsx_files[0]
+    if workbook_path is not None:
+        try:
+            cells_list = cmhc.cells(workbook_path, run_dir)
+        except Exception as exc:
+            raise errors.StepFailed("check", str(exc))
+        # check
+        kept_cells, rejected_cells = cite.check_rows(cells_list, run_dir)
+        for r in rejected_cells:
+            # skip rejected
+            pass
+        for cell in kept_cells:
+            suppressed = bool(cell.get("suppressed"))
+            if suppressed:
+                locator = "{0}!{1} (suppressed:**)".format(cell.get("sheet"), cell.get("cell"))
+            else:
+                rel = cell.get("reliability")
+                locator = "{0}!{1} (rel:{2})".format(cell.get("sheet"), cell.get("cell"), rel)
+            cmhc_rows.append({
+                "id": cell.get("id"),
+                "value": cell.get("value"),
+                "unit": cell.get("unit", ""),
+                "class": "market",
+                "source": cell.get("file"),
+                "locator": locator,
+                "quote": cell.get("printed", ""),
+                "as_of": as_of_str,
+            })
+
+    # data rows
+    user_rows = property_mode.data_rows(answers, as_of_str)
+    # fix units
+    currency = answers.get("currency")
+    if not isinstance(currency, str):
+        currency = ""
+    for r in user_rows:
+        rid = r.get("id", "")
+        key = rid[len("prop_"):] if rid.startswith("prop_") else rid
+        if key in ("annual_gross_rent", "annual_other_income", "annual_operating_expenses",
+                   "value", "loan_amount"):
+            r["unit"] = currency
+        elif key in ("occupancy", "rate"):
+            r["unit"] = "ratio"
+        elif key == "amortization_years":
+            r["unit"] = "years"
+        elif key == "size":
+            r["unit"] = answers.get("size_unit") or ""
+
+    data_rows = list(user_rows) + cmhc_rows
+
+    # policy rows
+    try:
+        pol = policy.load()
+    except Exception:
+        pol = {}
+    data_rows.extend(policy.data_rows(pol, as_of_str))
+
+    csv_writer.write_data(run_dir / "data.csv", data_rows)
+
+    _write_checked(run_dir, {
+        "round": new_round,
+        "kept": [r.get("id") for r in data_rows],
+        "set_aside": [],
+        "uncovered_lines": [],
+        "warnings": warnings,
+    })
+
+
+def _simple_mode(run_dir: Path, request: dict, now, mode: str):
+    # watch or market
+    as_of_policy = str(request.get("as_of", ""))
+    data_rows = []
+
+    if mode == "watch":
+        loans = request.get("loans")
+        if not loans:
+            loans = [request.get("asset")]
+        xml_rows = []
+        file_as_of = None
+        for a in loans:
+            a_str = str(a)
+            if a_str.upper().startswith("L"):
+                a_str = a_str[1:]
+            rows, fao = _xml_rows_for_asset(run_dir, a_str)
+            xml_rows.extend(rows)
+            file_as_of = fao
+        kept_rows, rejected = cite.check_rows(xml_rows, run_dir)
+        rejected_list = [{"id": r.get("id"), "reason": reason} for r, reason in rejected]
+        new_round = _current_round(run_dir) + 1
+        if new_round > 2:
+            raise errors.UserStop(
+                "CHECK refused: maximum of 2 rounds reached. Fix or remove "
+                "remaining rejected rows manually, or restart the run."
+            )
+        _write_checked(run_dir, {
+            "round": new_round,
+            "kept": [r.get("id") for r in kept_rows],
+            "set_aside": rejected_list,
+            "uncovered_lines": [],
+            "warnings": [],
+        })
+        for r in kept_rows:
+            data_rows.append(_convert_xml_row(r, None, file_as_of))
+    else:
+        # market: cmhc cells
+        workbook_path = None
+        if request.get("workbook"):
+            candidate = run_dir / str(request.get("workbook"))
+            if candidate.is_file():
+                workbook_path = candidate
+        if workbook_path is None:
+            cmhc_dir = run_dir / "sources" / "cmhc"
+            if cmhc_dir.is_dir():
+                xlsx_files = sorted(cmhc_dir.glob("*.xlsx"))
+                if xlsx_files:
+                    workbook_path = xlsx_files[0]
+        if workbook_path is None:
+            raise errors.StepFailed("check", "workbook missing")
+        cells_list = cmhc.cells(workbook_path, run_dir)
+        kept_cells, rejected = cite.check_rows(cells_list, run_dir)
+        for cell in kept_cells:
+            suppressed = bool(cell.get("suppressed"))
+            if suppressed:
+                locator = "{0}!{1} (suppressed:**)".format(cell.get("sheet"), cell.get("cell"))
+            else:
+                locator = "{0}!{1} (rel:{2})".format(cell.get("sheet"), cell.get("cell"), cell.get("reliability"))
+            data_rows.append({
+                "id": cell.get("id"),
+                "value": cell.get("value"),
+                "unit": cell.get("unit", ""),
+                "class": "market",
+                "source": cell.get("file"),
+                "locator": locator,
+                "quote": cell.get("printed", ""),
+                "as_of": as_of_policy,
+            })
+        new_round = _current_round(run_dir) + 1
+        if new_round > 2:
+            raise errors.UserStop(
+                "CHECK refused: maximum of 2 rounds reached. Fix or remove "
+                "remaining rejected rows manually, or restart the run."
+            )
+        _write_checked(run_dir, {
+            "round": new_round,
+            "kept": [r.get("id") for r in data_rows],
+            "set_aside": [{"id": r.get("id"), "reason": reason} for r, reason in rejected],
+            "uncovered_lines": [],
+            "warnings": [],
+        })
+
+    # policy rows
+    try:
+        pol = policy.load()
+    except Exception:
+        pol = {}
+    data_rows.extend(policy.data_rows(pol, as_of_policy))
+    csv_writer.write_data(run_dir / "data.csv", data_rows)
+
+
+def run(now=None) -> None:
+    run_dir = paths.run_dir()
+    run_dir.mkdir(parents=True, exist_ok=True)
+    request = _load_json(run_dir / "request.json", missing_ok=True)
+    if not isinstance(request, dict):
+        request = {}
+    mode = request.get("mode", "loan")
+
+    # third round check
+    if _current_round(run_dir) >= 2:
+        raise errors.UserStop(
+            "CHECK refused: maximum of 2 rounds reached. Fix or remove "
+            "remaining rejected rows manually, or restart the run."
+        )
+
+    if mode == "loan":
+        _loan_mode(run_dir, request, now)
+    elif mode == "property":
+        _property_mode(run_dir, request, now)
+    elif mode in ("watch", "market"):
+        _simple_mode(run_dir, request, now, mode)
+    else:
+        raise errors.StepFailed("check", "unknown mode: {0}".format(mode))
