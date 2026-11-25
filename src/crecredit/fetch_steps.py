@@ -120,8 +120,10 @@ def _read_json(path, reason):
         raise StepFailed("fetch", "invalid JSON in " + str(path))
 
 
-def _load_cache():
+def _load_cache(required=True):
     index = paths.cache_dir() / "index.json"
+    if not required and not index.is_file():
+        return None
     return _read_json(index, "cache index missing: index.json")
 
 
@@ -190,7 +192,7 @@ def _write_json(relative, payload):
     return _write_text(relative, text)
 
 
-def _request(args, as_of, cache):
+def _request(args, as_of, resolved):
     payload = {key: None for key in REQUEST_KEYS}
     payload["mode"] = args.mode
     payload["as_of"] = as_of
@@ -213,10 +215,8 @@ def _request(args, as_of, cache):
             if args.answers else "rows.json missing"
         )
         payload["city"] = _answers_of(_read_json(answers_path, reason)).get("city")
-    if args.mode in ("loan", "watch") and args.offline and cache is not None:
-        entry = _cached_trust(args.trust, cache)
-        payload["trust_name"] = str(entry.get("name", ""))
-        payload["cik"] = _offline_cik(args.trust, cache)
+    if resolved is not None:
+        payload["trust_name"], payload["cik"] = resolved
     return payload
 
 
@@ -291,6 +291,12 @@ def _resolve_trust(text, client, cache):
         print("trust: {0} = {1}, CIK {2}".format(text, name, cik))
         return name, cik
     return trusts.resolve(text, client)
+
+
+def _cache_entry(cache, cik):
+    if cache is None:
+        return None
+    return cache.get("trusts", {}).get(cik)
 
 
 def _as_json(response):
@@ -540,10 +546,10 @@ def _no_filings(name, cik, as_of):
     )
 
 
-def loan_mode(args, manifest, client, cache, as_of):
-    name, cik = _resolve_trust(args.trust, client, cache)
-    entry = _cached_trust(args.trust, cache) if cache is not None else None
-    if cache is not None:
+def loan_mode(args, manifest, client, cache, offline, as_of, resolved):
+    name, cik = resolved
+    entry = _cache_entry(cache, cik) if offline else None
+    if offline:
         selected, duplicates = _offline_filings(entry, as_of, 3)
         submissions = None
     else:
@@ -559,7 +565,7 @@ def loan_mode(args, manifest, client, cache, as_of):
     filing = selected[0]
     _check_assets(latest, [args.asset], filing["accession"], filing["filing_date"])
 
-    if cache is not None:
+    if offline:
         source = entry.get("prospectus")
         if source:
             text = _write_prospectus(
@@ -589,11 +595,13 @@ def loan_mode(args, manifest, client, cache, as_of):
     _write_text("run/passages.md", text)
 
 
-def watch_mode(args, manifest, client, cache, as_of):
-    name, cik = _resolve_trust(args.trust, client, cache)
-    entry = _cached_trust(args.trust, cache) if cache is not None else None
-    if cache is not None:
+def watch_mode(args, manifest, client, cache, offline, as_of, resolved):
+    name, cik = resolved
+    entry = _cache_entry(cache, cik)
+    fetch_cache = None
+    if offline:
         selected, duplicates = _offline_filings(entry, as_of, args.months)
+        fetch_cache = cache
     else:
         _, selected, duplicates = _online_filings(client, cik, as_of, args.months)
     if not selected:
@@ -603,10 +611,12 @@ def watch_mode(args, manifest, client, cache, as_of):
         manifest["fallbacks"].append(FALLBACK_DUPLICATE)
     if len(selected) < args.months:
         manifest["fallbacks"].append(FALLBACK_FEWER)
-    latest = _fetch_abs(manifest, selected, cik, client, cache, entry)
+    latest = _fetch_abs(
+        manifest, selected, cik, client, fetch_cache, entry if offline else None
+    )
     filing = selected[0]
     _check_assets(latest, args.loans, filing["accession"], filing["filing_date"])
-    if cache is not None:
+    if entry is not None:
         _copy_cached_rows(manifest, cache, entry, args.loans)
 
 
@@ -730,23 +740,38 @@ def run(argv, client=None, now=None):
     """Execute the FETCH step; raises UserStop (exit 2) or StepFailed (exit 1)."""
     args = _parse_args(argv)
     instant = _as_utc(now)
-    cache = _load_cache() if args.offline else None
+    if args.offline:
+        cache = _load_cache()
+    elif args.mode == "watch":
+        cache = _load_cache(required=False)
+    else:
+        cache = None
     as_of = _resolve_as_of(getattr(args, "as_of", None), args.offline, cache, instant)
     _preserve_run(args)
-    _write_json("run/request.json", _request(args, as_of, cache))
 
     effective_client = client
     if effective_client is None:
-        if args.mode in ("loan", "watch") and cache is None:
+        if args.mode in ("loan", "watch") and not args.offline:
             effective_client = sec_http.Client(contact.resolve())
         else:
             effective_client = sec_http.Client(None)
 
+    resolved = None
+    if args.mode in ("loan", "watch"):
+        resolved = _resolve_trust(
+            args.trust, effective_client, cache if args.offline else None
+        )
+    _write_json("run/request.json", _request(args, as_of, resolved))
+
     manifest = _new_manifest(instant)
     if args.mode == "loan":
-        loan_mode(args, manifest, effective_client, cache, as_of)
+        loan_mode(
+            args, manifest, effective_client, cache, args.offline, as_of, resolved
+        )
     elif args.mode == "watch":
-        watch_mode(args, manifest, effective_client, cache, as_of)
+        watch_mode(
+            args, manifest, effective_client, cache, args.offline, as_of, resolved
+        )
     elif args.mode == "property":
         property_mode_step(args, manifest, effective_client, cache, as_of)
     elif args.mode == "market":

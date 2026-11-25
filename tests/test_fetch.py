@@ -386,6 +386,45 @@ class LoanOfflineTests(unittest.TestCase):
             assert_own_loan(injected, "6")
 
 
+class OnlineContractTests(unittest.TestCase):
+    def test_online_loan_request_has_resolved_trust(self):
+        entries = [(ACC3, "ABS-EE", "2026-10-13")]
+        with temp_workdir():
+            run_ok(
+                ["loan", TRUST_CIK, "6"],
+                client=FakeClient(online_responses(entries)),
+            )
+            req = request()
+            self.assertEqual(req["trust_name"], TRUST_NAME)
+            self.assertEqual(req["cik"], TRUST_CIK)
+            self.assertFalse(req["offline"])
+
+    def test_online_watch_request_has_resolved_trust(self):
+        entries = [(ACC3, "ABS-EE", "2026-10-13")]
+        with temp_workdir():
+            run_ok(
+                ["watch", TRUST_CIK, "--loans", "6"],
+                client=FakeClient(online_responses(entries)),
+            )
+            req = request()
+            self.assertEqual(req["trust_name"], TRUST_NAME)
+            self.assertEqual(req["cik"], TRUST_CIK)
+
+    def test_online_watch_copies_cached_rows_and_still_uses_network(self):
+        entries = [(ACC3, "ABS-EE", "2026-10-13")]
+        client = FakeClient(online_responses(entries))
+        with temp_workdir(), mini_cache():
+            run_ok(["watch", TRUST_CIK, "--loans", "6"], client=client)
+            self.assertIn(index_url(TRUST_CIK, ACC3), client.calls)
+            self.assertIn(doc_url(TRUST_CIK, ACC3, "ex102.xml"), client.calls)
+            files = [entry["path"] for entry in manifest()["files"]]
+            self.assertIn("run/sources/abs/" + ACC3 + ".xml", files)
+            self.assertIn("run/sources/rows/rows_L6.json", files)
+            self.assertTrue(
+                (paths.run_dir() / "sources" / "rows" / "rows_L6.json").is_file()
+            )
+
+
 class WatchTests(unittest.TestCase):
     def test_watch_copies_cached_rows_and_fetches_months(self):
         with temp_workdir(), mini_cache():
