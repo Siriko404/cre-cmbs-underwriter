@@ -679,7 +679,7 @@ def property_mode_step(args, manifest, client, cache, as_of):
     if args.answers:
         _write_relative("run/rows.json", Path(answers_path).read_bytes())
     cities = _market_names(cache)
-    if not property_mode.cmhc_applies(answers, {"cities": cities}):
+    if not property_mode.cmhc_applies(answers, set(cities)):
         return
     if args.workbook:
         source = Path(args.workbook)

@@ -9,7 +9,7 @@ import os
 import re
 import shutil
 import unittest
-from contextlib import contextmanager, redirect_stdout
+from contextlib import contextmanager, redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest import mock
@@ -135,14 +135,15 @@ def run_ok(argv, client=None):
 
 
 def invoke(argv, client=None):
-    buf = io.StringIO()
-    with redirect_stdout(buf):
+    out = io.StringIO()
+    err = io.StringIO()
+    with redirect_stdout(out), redirect_stderr(err):
         code = failclosed.main_wrapper(
             "fetch",
             lambda: fetch_steps.run(argv, client=client, now=NOW),
             paths.run_dir(),
         )
-    return code, buf.getvalue()
+    return code, out.getvalue() + err.getvalue()
 
 
 def request():
@@ -588,6 +589,8 @@ class FailureTests(unittest.TestCase):
         with temp_workdir() as tmp:
             cache = Path(tmp) / "cache"
             shutil.copytree(CACHE_MINI, cache)
+            for path in (cache, *cache.rglob("*")):
+                path.chmod(path.stat().st_mode | 0o200)
             target = cache / "trusts" / TRUST_CIK / (ACC3 + ".xml")
             target.write_bytes(target.read_bytes() + b"tamper")
             key = "CRE_CREDIT_CACHE"
