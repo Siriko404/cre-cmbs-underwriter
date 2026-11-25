@@ -1,0 +1,24 @@
+{
+  "answers": {
+    "amortization_years": 30,
+    "annual_gross_rent": 6000000,
+    "annual_operating_expenses": 2500000,
+    "annual_other_income": 200000,
+    "city": "New York",
+    "country": "US",
+    "currency": "USD",
+    "interest_only": false,
+    "loan_amount": 50000000,
+    "maturity_date": "2031-01-01",
+    "occupancy": 0.92,
+    "property_name": "Sample Office",
+    "property_type": "office",
+    "rate": 0.055,
+    "size": 200000,
+    "size_unit": "sqft",
+    "value": 80000000,
+    "value_date": "2026-01-15"
+  },
+  "confirmed": true,
+  "mode": "property"
+}

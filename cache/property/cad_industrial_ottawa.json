@@ -1,0 +1,24 @@
+{
+  "answers": {
+    "amortization_years": 25,
+    "annual_gross_rent": 1200000,
+    "annual_operating_expenses": 400000,
+    "annual_other_income": 30000,
+    "city": "Ottawa",
+    "country": "Canada",
+    "currency": "CAD",
+    "interest_only": false,
+    "loan_amount": 10000000,
+    "maturity_date": "2031-01-01",
+    "occupancy": 0.94,
+    "property_name": "Sample Industrial",
+    "property_type": "industrial",
+    "rate": 0.052,
+    "size": 150000,
+    "size_unit": "sqft",
+    "value": 16000000,
+    "value_date": "2026-01-15"
+  },
+  "confirmed": true,
+  "mode": "property"
+}

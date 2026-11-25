@@ -1,0 +1,57 @@
+{
+  "cache_date": "2026-10-13",
+  "markets": {
+    "synthetic-city": {
+      "country": "Canada",
+      "name": "Synthetic City",
+      "synthetic": true,
+      "workbook": "cache/market/synthetic/cmhc_sample.xlsx"
+    }
+  },
+  "properties": {
+    "cad_industrial_ottawa": "cache/property/cad_industrial_ottawa.json",
+    "cad_multifamily_ottawa": "cache/property/cad_multifamily_ottawa.json",
+    "usd_office": "cache/property/usd_office.json"
+  },
+  "sha256": {
+    "cache/market/synthetic/cmhc_sample.xlsx": "b610bc2252e05b02b9016c09966b6e448cedf8940bfe4c850479f98b9f78d3f5",
+    "cache/property/cad_industrial_ottawa.json": "45c8b49205c46a5dd3b432a2dcf9236ccaff34fab277df44e4931692cf10df79",
+    "cache/property/cad_multifamily_ottawa.json": "c91b6b7e3079fa5c8346d49a8c5d3359ebd5a918d94fd7a38a4aebdf590b5386",
+    "cache/property/usd_office.json": "5d4742ad2025192ef5a7cc61c3b811d1e161080188ea3a05cd7f8bf7f9cf9788",
+    "sec/1924870/0001888524-26-015336.xml": "47d241bbd18fec7447ccf540dbedc2a0107c709f315376431114a57db2599b18",
+    "sec/1924870/0001888524-26-017330.xml": "7828557caeeb243aea2c1fd6a02d329aff8f53accf7845817acf77b2c6809c65",
+    "sec/1924870/0001888524-26-019083.xml": "3a2327197cd71cecba176bf3c1f9e64b013b0ff80b9bbce2c8cc28e93fc846e7",
+    "sec/1924870/lines.txt": "a47f772ed6aea138b5cd4f10939194966fbf184986763c5d1e4fba06aaf129b7",
+    "sec/1924870/prospectus.html": "3ba94591a6ba9aed42f8ec27e4670d7052d14a93949d92ef41b351dfcb170a2e"
+  },
+  "trusts": {
+    "1924870": {
+      "duplicates": [],
+      "filings": [
+        {
+          "accession": "0001888524-26-019083",
+          "file": "sec/1924870/0001888524-26-019083.xml",
+          "filing_date": "2026-10-13",
+          "sec_filing_date": "2026-10-26"
+        },
+        {
+          "accession": "0001888524-26-017330",
+          "file": "sec/1924870/0001888524-26-017330.xml",
+          "filing_date": "2026-09-11",
+          "sec_filing_date": "2026-09-28"
+        },
+        {
+          "accession": "0001888524-26-015336",
+          "file": "sec/1924870/0001888524-26-015336.xml",
+          "filing_date": "2026-08-11",
+          "sec_filing_date": "2026-08-26"
+        }
+      ],
+      "name": "Citigroup Commercial Mortgage Trust 2022-GC48",
+      "prospectus": "sec/1924870/prospectus.html",
+      "prospectus_filing_date": "2022-06-21",
+      "prospectus_lines": "sec/1924870/lines.txt",
+      "rows": {}
+    }
+  }
+}
