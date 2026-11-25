@@ -10,8 +10,10 @@ from __future__ import annotations
 import re
 import xml.etree.ElementTree as ET
 import zipfile
-from decimal import Decimal, DecimalException
+from decimal import Decimal
 from pathlib import Path
+
+from . import cite
 
 _MAIN = "{http://schemas.openxmlformats.org/spreadsheetml/2006/main}"
 _REL = "{http://schemas.openxmlformats.org/officeDocument/2006/relationships}"
@@ -23,26 +25,6 @@ _TOTAL_ZONE = "Total"
 _REF = re.compile(r"([A-Z]+)(\d+)$")
 
 
-def _parse_printed(printed: str) -> Decimal:
-    text = printed.strip()
-    negative = text.startswith("(") and text.endswith(")")
-    if negative:
-        text = text[1:-1]
-    text = text.replace(",", "").replace("$", "")
-    text = re.sub(r"\s+", "", text)
-    if not text:
-        raise ValueError("cannot parse printed value: {0!r}".format(printed))
-    try:
-        value = Decimal(text)
-    except DecimalException as exc:
-        raise ValueError(
-            "cannot parse printed value: {0!r}".format(printed)
-        ) from exc
-    if not value.is_finite():
-        raise ValueError("cannot parse printed value: {0!r}".format(printed))
-    return -value if negative else value
-
-
 def _is_data_value(text: str | None) -> bool:
     if not isinstance(text, str):
         return False
@@ -50,7 +32,7 @@ def _is_data_value(text: str | None) -> bool:
     if stripped == "**":
         return True
     try:
-        _parse_printed(stripped)
+        cite.parse_printed(stripped)
     except ValueError:
         return False
     return True
@@ -212,7 +194,7 @@ def _table_rows(
                 reliability_cell = None
             else:
                 try:
-                    value = _parse_printed(printed) * scale
+                    value = cite.parse_printed(printed) * scale
                 except ValueError as exc:
                     raise ValueError(
                         "{0}: value cell {1} is not numeric: {2!r}".format(

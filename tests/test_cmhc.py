@@ -4,6 +4,7 @@ import re
 import shutil
 import tempfile
 import unittest
+from unittest import mock
 from decimal import Decimal
 from pathlib import Path
 
@@ -112,6 +113,27 @@ class CmhcTests(unittest.TestCase):
         rows = cmhc.cells(outside, self.run_dir)
         self.assertEqual(len(rows), 100)
         self.assertTrue(all(row["file"] == str(outside) for row in rows))
+
+    def test_x_suffix_uses_cite_parser(self):
+        original = fx.sheet_cells
+        cells = original(fx.TABLES[0])
+        cells["B8"] = "0.7x"
+        run_dir = self.tmp / "x_run"
+        target = run_dir / self.relative
+        target.parent.mkdir(parents=True)
+        with mock.patch.object(
+            fx, "sheet_cells",
+            side_effect=lambda table: cells if table == fx.TABLES[0]
+            else original(table),
+        ):
+            fx.write_workbook(target)
+        rows = cmhc.cells(target, run_dir)
+        row = next(row for row in rows if row["cell"] == "B8")
+        self.assertEqual(row["printed"], "0.7x")
+        self.assertEqual(
+            row["value"], cite.parse_printed("0.7x") * Decimal("0.01")
+        )
+        self.assertEqual(cite.check_cell(row, run_dir), (True, ""))
 
     def test_rows_pass_check_cell(self):
         run_dir = self.tmp / "check_run"
