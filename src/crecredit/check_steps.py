@@ -362,9 +362,9 @@ def _property_mode(run_dir: Path, request: dict, now):
     data = _load_json(rows_path, missing_ok=False)
     if not isinstance(data, dict):
         raise errors.StepFailed("check", "malformed rows.json")
-    answers = data.get("answers", {})
+    answers = data.get("answers")
     if not isinstance(answers, dict):
-        answers = {}
+        answers = data
     confirmed = bool(data.get("confirmed", False))
 
     as_of_raw = request.get("as_of")
