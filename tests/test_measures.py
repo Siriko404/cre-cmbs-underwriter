@@ -49,7 +49,7 @@ class MeasuresTests(unittest.TestCase):
 
     def test_breakeven(self):
         split = _note(PREFIX + "_split", "whole loan", split=False)
-        opex = rows.derived(PREFIX + "_P0_mostRecentOperatingExpensesAmount", D("500000"), [], PREFIX + "_P0_mostRecentOperatingExpensesAmount")
+        opex = rows.derived(PREFIX + "_P0_operatingExpensesAmount", D("500000"), [], PREFIX + "_P0_operatingExpensesAmount")
         rev = rows.derived(PREFIX + "_P0_mostRecentRevenueAmount", D("1500000"), [], PREFIX + "_P0_mostRecentRevenueAmount")
         occ = rows.derived(PREFIX + "_occupancy", D("0.95"), [], PREFIX + "_occupancy")
         noi = rows.derived(PREFIX + "_noi", D("1000000"), [PREFIX + "_P0_mostRecentNetOperatingIncomeAmount"], PREFIX + "_P0_mostRecentNetOperatingIncomeAmount")
@@ -64,7 +64,7 @@ class MeasuresTests(unittest.TestCase):
         self.assertEqual(be, (D("500000") + D("700000")) / (D("1500000") / D("0.95")))
         be_row = self.row(result, PREFIX + "_breakeven_occupancy")
         self.assertEqual(be_row["formula"],
-                         "(L6_P0_mostRecentOperatingExpensesAmount + L6_ds) / (L6_P0_mostRecentRevenueAmount / L6_occupancy)")
+                         "(L6_P0_operatingExpensesAmount + L6_ds) / (L6_P0_mostRecentRevenueAmount / L6_occupancy)")
 
     def test_unannualized_blocks(self):
         split = _note(PREFIX + "_split", "whole loan", split=False)
@@ -226,6 +226,26 @@ class MeasuresTests(unittest.TestCase):
         result = cre_measures.measures("prop", base + drows, POLICY, "property")
         ltv_date = self.row(result, "prop_ltv_date")
         self.assertEqual(ltv_date["text"], "2024-05-01")
+
+    def test_mixed_ltv_date_fallback_logged(self):
+        split = _note(PREFIX + "_split", "whole loan", split=False)
+        d0 = rows.derived(PREFIX + "_P0_valuationSecuritizationDate", D("0"), [], PREFIX + "_P0_valuationSecuritizationDate")
+        d0["raw_text"] = "01-01-2022"
+        d0["value"] = None
+        d1 = rows.derived(PREFIX + "_P1_valuationSecuritizationDate", D("0"), [], PREFIX + "_P1_valuationSecuritizationDate")
+        d1["raw_text"] = "02-02-2022"
+        d1["value"] = None
+        noi = rows.derived(PREFIX + "_noi", D("1000000"), [PREFIX + "_P0_x", PREFIX + "_P1_x"], PREFIX + "_P0_x")
+        r = [noi, rows.derived(PREFIX + "_reportPeriodEndScheduledLoanBalanceAmount", D("10000000"), [], PREFIX + "_reportPeriodEndScheduledLoanBalanceAmount"),
+             rows.derived(PREFIX + "_valuation", D("20000000"), [], PREFIX + "_valuation"),
+             rows.note(PREFIX + "_annualization", "annual", []),
+             split, d0, d1]
+        result = cre_measures.measures(PREFIX, r, POLICY, "loan")
+        ltv_date = self.row(result, PREFIX + "_ltv_date")
+        self.assertEqual(ltv_date["text"], "mixed valuation dates: 2022-01-01, 2022-02-02")
+        fallbacks = [x for x in result if x["id"] == PREFIX + "_fallback_ltv_date"]
+        self.assertEqual(len(fallbacks), 1)
+        self.assertEqual(fallbacks[0]["policy_line"], "fallback")
 
     def test_no_valuation_date_note(self):
         split = _note(PREFIX + "_split", "whole loan", split=False)

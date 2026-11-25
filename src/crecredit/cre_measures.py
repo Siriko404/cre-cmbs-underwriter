@@ -8,7 +8,7 @@ from decimal import Decimal, DecimalException
 from . import rows
 from .cre_sensitivity import as_decimal, index_rows, row_number
 
-_OPEX = "mostRecentOperatingExpensesAmount"
+_OPEX = "operatingExpensesAmount"
 _REVENUE = "mostRecentRevenueAmount"
 _OCCUPANCY = "mostRecentPhysicalOccupancyPercentage"
 _DSCR_UW = "debtServiceCoverageNetOperatingIncomeSecuritizationPercentage"
@@ -249,7 +249,12 @@ def _ltv_date(index, prefix, mode):
         text = "mixed valuation dates: " + ", ".join(
             _to_iso(entry[2]) for entry in dated
         )
-        return [rows.note(row_id, text, refs)]
+        out = [rows.note(row_id, text, refs)]
+        if used_fallback:
+            out.append(rows.note(prefix + "_fallback_ltv_date",
+                                "fallback: ltv_date uses valuationSecuritizationDate",
+                                refs, policy_line="fallback"))
+        return out
     text = _to_iso(dated[0][2])
     out = [rows.note(row_id, text, refs)]
     if used_fallback:
@@ -289,6 +294,22 @@ def _debt_yield(index, prefix):
                         "{0} / {1}".format(noi_id, balance_id))
 
 
+def _breakeven_value(row_id, opex_id, ds_id, revenue_id, occupancy_id, refs,
+                      opex, revenue, occupancy, ds):
+    if opex is None or revenue is None or occupancy is None or ds is None:
+        return rows.note(row_id, "not computed (break-even inputs missing)", refs)
+    if occupancy == 0:
+        return rows.note(row_id, "not computed (occupancy is zero)", refs)
+    grossed = revenue / occupancy
+    if grossed == 0:
+        return rows.note(row_id, "not computed (revenue is zero)", refs)
+    value = (opex + ds) / grossed
+    formula = "({0} + {1}) / ({2} / {3})".format(
+        opex_id, ds_id, revenue_id, occupancy_id)
+    inputs = [opex_id, ds_id, revenue_id, occupancy_id]
+    return rows.derived(row_id, value, inputs, formula)
+
+
 def _breakeven_loan(index, prefix):
     row_id = prefix + "_breakeven_occupancy"
     annual, reason = _annualization_state(index, prefix)
@@ -320,17 +341,8 @@ def _breakeven_loan(index, prefix):
     for rid in (opex_id, ds_id, revenue_id, occupancy_id):
         if rid in index:
             refs.append(rid)
-    if opex is None or revenue is None or occupancy is None or ds is None:
-        return rows.note(row_id, "not computed (break-even inputs missing)", refs)
-    if occupancy == 0:
-        return rows.note(row_id, "not computed (occupancy is zero)", refs)
-    grossed = revenue / occupancy
-    if grossed == 0:
-        return rows.note(row_id, "not computed (revenue is zero)", refs)
-    value = (opex + ds) / grossed
-    formula = "({0} + {1}) / ({2} / {3})".format(opex_id, ds_id, revenue_id, occupancy_id)
-    inputs = [opex_id, ds_id, revenue_id, occupancy_id]
-    return rows.derived(row_id, value, inputs, formula)
+    return _breakeven_value(row_id, opex_id, ds_id, revenue_id, occupancy_id,
+                            refs, opex, revenue, occupancy, ds)
 
 
 def _breakeven_property(index, prefix):
@@ -350,17 +362,8 @@ def _breakeven_property(index, prefix):
     occ_row = index.get(occupancy_id)
     occupancy = as_decimal(occ_row.get("value") if isinstance(occ_row, dict) else None)
     refs = [rid for rid in (opex_id, ds_id, revenue_id, occupancy_id) if rid in index]
-    if opex is None or revenue is None or occupancy is None or ds is None:
-        return rows.note(row_id, "not computed (break-even inputs missing)", refs)
-    if occupancy == 0:
-        return rows.note(row_id, "not computed (occupancy is zero)", refs)
-    grossed = revenue / occupancy
-    if grossed == 0:
-        return rows.note(row_id, "not computed (revenue is zero)", refs)
-    value = (opex + ds) / grossed
-    formula = "({0} + {1}) / ({2} / {3})".format(opex_id, ds_id, revenue_id, occupancy_id)
-    inputs = [opex_id, ds_id, revenue_id, occupancy_id]
-    return rows.derived(row_id, value, inputs, formula)
+    return _breakeven_value(row_id, opex_id, ds_id, revenue_id, occupancy_id,
+                            refs, opex, revenue, occupancy, ds)
 
 
 def _cap_rate(index, prefix):
