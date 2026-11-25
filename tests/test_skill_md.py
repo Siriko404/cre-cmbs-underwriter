@@ -40,7 +40,7 @@ HONEST_CLAIM = (
 
 LOAN_SCHEMA_KEYS = [
     "id", "field", "passage_id", "file", "lines_ref", "quote",
-    "printed", "scale", "column",
+    "printed", "scale", "value", "column",
 ]
 
 REPORT_LINES = [
@@ -112,6 +112,11 @@ class SkillMdTests(unittest.TestCase):
                 self.assertIn("`" + key + "`", text)
         self.assertIn("not disclosed", text)
         self.assertIn("omit", text.lower())
+
+    def test_loan_schema_requires_value(self):
+        text = _skill_text()
+        self.assertIn("value", LOAN_SCHEMA_KEYS)
+        self.assertIn("`value` — `parse_printed(printed) * scale` for numeric rows, `null` otherwise; never omit it.", text)
 
     def test_interview_rules(self):
         text = _skill_text()

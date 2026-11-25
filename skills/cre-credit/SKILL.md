@@ -92,6 +92,7 @@ Watch prints one `verdict L<a>: <outcome> (rule line <n>)` line per loan; market
 - `quote` — a verbatim single-line excerpt of at most 60 words where the line allows, or the whole annex row.
 - `printed` — the exact numeric token inside `quote`, or `null` for non-numeric fields.
 - `scale` — `1`, `1000`, `1000000` or `1000000000` for numeric fields, otherwise `null`.
+- `value` — `parse_printed(printed) * scale` for numeric rows, `null` otherwise; never omit it.
 - `column` — the exact annex header cell for annex-row `phase1`, `phase2` and `pca`; otherwise `null`.
 
 Omit absent facts: if the loan's own section lacks a fact, an annex cell is `NAP` or blank, or a date is non-date text such as `Various`, leave the row out. Never write a "not disclosed" row. Never invent a number, date, name or quote, and never join, edit, compute or round a quote. With no prospectus, `rows` is empty.

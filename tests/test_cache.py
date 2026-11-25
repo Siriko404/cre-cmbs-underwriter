@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 import subprocess
 import sys
 import unittest
@@ -96,6 +97,33 @@ class CacheTests(unittest.TestCase):
         self.assertTrue(_resolve(trust["prospectus"]).is_file())
         self.assertIn(trust["prospectus_lines"], index["sha256"])
         self.assertTrue(_resolve(trust["prospectus_lines"]).is_file())
+
+    def test_cache_filings_are_sec_sourced(self):
+        index = _index()
+        aliases = json.loads(
+            (ROOT / "data" / "trust_aliases.json").read_text(encoding="utf-8")
+        )
+        cik = str(int(aliases["CGCMT-2022-GC48"]["cik"]))
+        trust = index["trusts"][cik]
+        self.assertEqual(trust["name"], "Citigroup Commercial Mortgage Trust 2022-GC48")
+        by_period = {item["filing_date"]: item for item in trust["filings"]}
+        self.assertEqual(
+            [by_period[date]["sec_filing_date"] for date in FILING_DATES],
+            ["2026-08-26", "2026-09-28", "2026-10-26"],
+        )
+        for date_value in FILING_DATES:
+            with self.subTest(period_end=date_value):
+                item = by_period[date_value]
+                self.assertRegex(item["accession"], r"^\d{10}-\d{2}-\d{6}$")
+                text = _resolve(item["file"]).read_text(encoding="utf-8")
+                period = re.search(
+                    r"<reportingPeriodEndDate>\s*([^<\s]+)\s*</reportingPeriodEndDate>",
+                    text, re.IGNORECASE,
+                )
+                self.assertIsNotNone(period)
+                year, month, day = date_value.split("-")
+                self.assertEqual(period.group(1), "{0}-{1}-{2}".format(month, day, year))
+                self.assertIn("<assetNumber>", text)
 
     def test_no_real_cmhc_in_cache(self):
         if _r0_1_allows_xlsx():

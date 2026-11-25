@@ -9,7 +9,7 @@ import json
 import re
 import shutil
 import sys
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 _ROOT = Path(__file__).resolve().parents[1]
@@ -18,7 +18,7 @@ if str(_SRC) not in sys.path:
     sys.path.insert(0, str(_SRC))
 
 from crecredit import abs as abs_mod  # noqa: E402
-from crecredit import contact, fetch_steps, paths, prospectus, sec_http  # noqa: E402
+from crecredit import contact, fetch_steps, paths, prospectus, sec_http, trusts  # noqa: E402
 from crecredit.errors import StepFailed, UserStop  # noqa: E402
 
 MARKET_NAME = "Synthetic City"
@@ -53,6 +53,67 @@ def _as_json(response):
         return fetch_steps._as_json(response)
     except (json.JSONDecodeError, UnicodeDecodeError, ValueError) as exc:
         raise StepFailed("build_cache", "invalid JSON response from SEC") from exc
+
+
+def _index_url(cik, accession):
+    """SEC publishes the directory manifest at index.json, not <accession>-index.json."""
+    return "{0}/index.json".format(fetch_steps._edgar_base(cik, accession))
+
+
+def _reporting_period_end(data):
+    text = data.decode("utf-8", errors="replace")
+    match = re.search(
+        r"<reportingPeriodEndDate>\s*([^<\s]+)\s*</reportingPeriodEndDate>",
+        text, re.IGNORECASE,
+    )
+    if match is None:
+        raise StepFailed("build_cache", "reportingPeriodEndDate missing from ABS-EE XML")
+    raw = match.group(1).strip()
+    try:
+        return date.fromisoformat(raw).isoformat()
+    except ValueError:
+        pass
+    try:
+        return datetime.strptime(raw, "%m-%d-%Y").date().isoformat()
+    except ValueError as exc:
+        raise StepFailed(
+            "build_cache", "unparseable reportingPeriodEndDate: " + raw
+        ) from exc
+
+
+def _primary_424b2(index):
+    """Pick the prospectus document, not the fee exhibit or index pages."""
+    items = index.get("directory", {}).get("item", [])
+    for item in items:
+        if "424b2" in str(item.get("name", "")).lower():
+            return str(item["name"])
+    return fetch_steps._primary_document(index)
+
+
+def _select_prospectus(client, cik, name, submissions, when, latest_accession):
+    """Select the latest 424B2 under the trust or its depositor, using SEC's manifest."""
+    candidates = []
+    for entry in fetch_steps._forms_424b2(submissions, when):
+        candidates.append((entry["filing_date"], entry["accession"], cik, None))
+    depositor = trusts.depositor_cik(client, cik, latest_accession)
+    if depositor is not None:
+        other = _as_json(client.get(fetch_steps._submissions_url(depositor)))
+        token = str(name).strip().split()[-1] if str(name).strip() else ""
+        for entry in fetch_steps._forms_424b2(other, when):
+            index = _as_json(client.get(_index_url(depositor, entry["accession"])))
+            directory = index.get("directory", {})
+            title = str(directory.get("title", ""))
+            names = " ".join(
+                str(item.get("name", "")) for item in directory.get("item", [])
+            )
+            if token and token.lower() in (title + " " + names).lower():
+                candidates.append((
+                    entry["filing_date"], entry["accession"], depositor, index,
+                ))
+    if not candidates:
+        return None
+    best = max(candidates, key=lambda candidate: (candidate[0], candidate[1]))
+    return best[2], best[1], best[3], best[0]
 
 
 def _cache_dir(value):
@@ -127,51 +188,87 @@ def _copy_fixtures(cache_dir):
 
 
 def build_online(alias, as_of, cache_dir):
-    """Fetch the three latest ABS-EE files and the latest prospectus from SEC."""
+    """Fetch the three latest ABS-EE files and the latest prospectus from SEC.
+
+    The cache's ``as_of`` is the snapshot date of the reported data: a filing
+    is cached when its reportingPeriodEndDate is on or before that date, and
+    ``filing_date`` records that period end (with the SEC filing date kept in
+    ``sec_filing_date``).  This is what lets offline FETCH select all three
+    monthly files at the snapshot date.
+    """
     cik = _alias_cik(alias)
     when = date.fromisoformat(as_of)
     client = sec_http.Client(contact.resolve())
-    submissions, selected, duplicates = fetch_steps._online_filings(
-        client, cik, as_of, 3
+    submissions, recent, _ = fetch_steps._online_filings(
+        client, cik, date.max.isoformat(), 6
     )
-    if not selected:
-        raise StepFailed(
-            "build_cache", "no ABS-EE filings on or before " + as_of
-        )
     name = str(submissions.get("name", alias))
     sec_dir = cache_dir / "sec" / cik
     sec_dir.mkdir(parents=True, exist_ok=True)
 
-    filings = []
-    written = {}
-    for filing in selected:
+    downloaded = []
+    for filing in recent:
         accession = str(filing["accession"])
-        index = _as_json(client.get(fetch_steps._index_url(cik, accession)))
+        index = _as_json(client.get(_index_url(cik, accession)))
         document = abs_mod.loan_file_name(index)
         data = fetch_steps._as_bytes(
             client.get(fetch_steps._doc_url(cik, accession, document))
         )
-        relative = "sec/{0}/{1}.xml".format(cik, accession)
+        downloaded.append({
+            "accession": accession,
+            "sec_filing_date": filing["filing_date"].isoformat(),
+            "period_end": _reporting_period_end(data),
+            "data": data,
+        })
+
+    by_period = {}
+    for filing in downloaded:
+        if filing["period_end"] <= as_of:
+            by_period.setdefault(filing["period_end"], []).append(filing)
+    selected = []
+    duplicates = []
+    for period_end in sorted(by_period, reverse=True):
+        group = sorted(
+            by_period[period_end], key=lambda filing: filing["accession"],
+            reverse=True,
+        )
+        selected.append(group[0])
+        for duplicate in group[1:]:
+            duplicates.append({
+                "accession": duplicate["accession"],
+                "duplicate_of": group[0]["accession"],
+                "filing_date": period_end,
+            })
+        if len(selected) == 3:
+            break
+    if not selected:
+        raise StepFailed("build_cache", "no ABS-EE filings for " + as_of)
+
+    filings = []
+    written = {}
+    for filing in selected:
+        relative = "sec/{0}/{1}.xml".format(cik, filing["accession"])
         target = cache_dir / relative
-        target.write_bytes(data)
+        target.write_bytes(filing["data"])
         written[relative] = target
         filings.append({
-            "accession": accession,
-            "filing_date": filing["filing_date"].isoformat(),
+            "accession": filing["accession"],
+            "filing_date": filing["period_end"],
+            "sec_filing_date": filing["sec_filing_date"],
             "file": relative,
         })
 
     prospectus_path = None
     lines_path = None
     prospectus_filing_date = None
-    chosen = fetch_steps._select_424b2(
+    chosen = _select_prospectus(
         client, cik, name, submissions, when, str(selected[0]["accession"])
     )
     if chosen is not None:
         owner, accession, index, filed = chosen
         if index is None:
-            index = _as_json(client.get(fetch_steps._index_url(owner, accession)))
-        document = fetch_steps._primary_document(index)
+            index = _as_json(client.get(_index_url(owner, accession)))
+        document = _primary_424b2(index)
         html = fetch_steps._as_bytes(
             client.get(fetch_steps._doc_url(owner, accession, document))
         )
