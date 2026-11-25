@@ -13,6 +13,18 @@
       "scale": null,
       "value": null,
       "column": null
+    },
+    {
+      "id": "L6_whole_cutoff_balance",
+      "field": "whole_cutoff_balance",
+      "passage_id": "P2",
+      "file": "sources/prospectus/lines.txt",
+      "lines_ref": 14,
+      "quote": "6 | Office | 1,000,000",
+      "printed": "1,000,000",
+      "scale": 1,
+      "value": 1000000,
+      "column": null
     }
   ]
 }
