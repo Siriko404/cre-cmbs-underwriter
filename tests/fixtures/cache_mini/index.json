@@ -1,0 +1,35 @@
+{
+  "cache_date": "2026-11-01",
+  "trusts": {
+    "9999999": {
+      "name": "Invented Trust 2022-XX1",
+      "filings": [
+        {"accession": "0009999999-26-000003", "filing_date": "2026-10-13", "file": "trusts/9999999/0009999999-26-000003.xml"},
+        {"accession": "0009999999-26-000002", "filing_date": "2026-09-13", "file": "trusts/9999999/0009999999-26-000002.xml"},
+        {"accession": "0009999999-26-000001", "filing_date": "2026-08-13", "file": "trusts/9999999/0009999999-26-000001.xml"}
+      ],
+      "prospectus": "trusts/9999999/mini_424b2.html",
+      "rows": {"6": "trusts/9999999/rows_L6.json"}
+    }
+  },
+  "properties": {
+    "mini": "properties/mini_answers.json"
+  },
+  "markets": {
+    "synthetic-city": {
+      "name": "Synthetic City",
+      "workbook": "tests/fixtures/synthetic/cmhc_sample.xlsx",
+      "synthetic": true,
+      "country": "Canada"
+    }
+  },
+  "sha256": {
+    "trusts/9999999/0009999999-26-000003.xml": "2b87e97f049d1b5161c63449087e4a97972dd434cee39d82c7e9fe983f170154",
+    "trusts/9999999/0009999999-26-000002.xml": "fd91db1ecf8ade3c9fcc76e78740fe9ebf37d2fb0b4a69ba70253c9c7523709b",
+    "trusts/9999999/0009999999-26-000001.xml": "c15c34f153bfaa29090ca0bd9dc5e5014ab3b8027c775fa828f50e9748ddf1df",
+    "trusts/9999999/mini_424b2.html": "431dabbe324d859eef74a7f98bb5d94cf36644cfd02c996403dcae8f304dc564",
+    "trusts/9999999/rows_L6.json": "aed0eb17349ff7a5e337cfce4ab610c4161519c8bb851a117ca21571d9c01b16",
+    "properties/mini_answers.json": "2c5854ba7bcef81486bf3e93568829a925ba65cf6ee32e95cc0986b1c5cf8876",
+    "tests/fixtures/synthetic/cmhc_sample.xlsx": "b610bc2252e05b02b9016c09966b6e448cedf8940bfe4c850479f98b9f78d3f5"
+  }
+}
