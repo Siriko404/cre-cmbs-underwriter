@@ -627,3 +627,6 @@ register_compute("loan", _compute_loan)
 register_compute("property", _compute_property)
 register("loan", render_loan.render)
 register("property", render_property.render)
+
+from . import render_market
+from . import render_watch
