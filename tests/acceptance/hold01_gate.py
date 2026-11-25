@@ -63,8 +63,7 @@ def main(argv=None):
     parser.add_argument("manifest", help="JSON manifest with duplicates")
     args = parser.parse_args(argv)
     head = subprocess.run(
-        ["git", "rev-parse", "HEAD"],
-        cwd=str(_REPO),
+        ["git", "-C", str(_REPO), "rev-parse", "HEAD"],
         capture_output=True,
         text=True,
         check=True,

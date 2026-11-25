@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -583,12 +584,18 @@ class Ins02CheckTests(unittest.TestCase):
 
 
 class CliEvidenceTests(unittest.TestCase):
-    def _run_cli(self, module, args, env_dir):
+    def _run_cli(self, module, args, env_dir, cwd=None, extra_env=None):
+        root = Path(__file__).resolve().parents[1]
         env = dict(os.environ)
         env["CRE_CREDIT_EVIDENCE_DIR"] = str(env_dir)
+        env["PYTHONPATH"] = os.pathsep.join(
+            path for path in (str(root), env.get("PYTHONPATH")) if path
+        )
+        if extra_env:
+            env.update(extra_env)
         result = subprocess.run(
             [sys.executable, "-m", "tests.acceptance." + module] + args,
-            cwd=str(Path(__file__).resolve().parents[1]),
+            cwd=str(root if cwd is None else cwd),
             env=env,
             capture_output=True,
             text=True,
@@ -600,7 +607,7 @@ class CliEvidenceTests(unittest.TestCase):
         path.write_text(json.dumps(payload), encoding="utf-8")
         return str(path)
 
-    def test_each_cli_writes_its_evidence_file(self):
+    def _assert_cli_evidence(self, cwd, extra_env=None):
         cases = [
             ("compare_read", "ai01_prospectus_read.json"),
             ("compare_runs", "ai02_repeatability.json"),
@@ -666,8 +673,8 @@ class CliEvidenceTests(unittest.TestCase):
                 {"case": "f", "canary": "CANARY_X"},
             ])
             head = subprocess.run(
-                ["git", "rev-parse", "HEAD"],
-                cwd=str(Path(__file__).resolve().parents[1]),
+                ["git", "-C", str(Path(__file__).resolve().parents[1]),
+                 "rev-parse", "HEAD"],
                 capture_output=True, text=True, check=True,
             ).stdout.strip()
             gate_ev = Path(tmp) / "gate_evidence"
@@ -713,11 +720,63 @@ class CliEvidenceTests(unittest.TestCase):
                     target = ev / evidence_name
                     if target.exists():
                         target.unlink()
-                    self._run_cli(module, argsets[module], ev)
+                    self._run_cli(
+                        module, argsets[module], ev,
+                        cwd=cwd, extra_env=extra_env,
+                    )
                     self.assertTrue(target.exists(), target)
                     payload = json.loads(target.read_text(encoding="utf-8"))
                     self.assertIn("pass", payload)
                     self.assertTrue(payload["pass"], payload)
+
+    def test_each_cli_writes_its_evidence_file(self):
+        self._assert_cli_evidence(Path(__file__).resolve().parents[1])
+
+    def test_cli_from_other_cwd(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            bin_dir = root / "bin"
+            bin_dir.mkdir()
+            git = shutil.which("git")
+            self.assertIsNotNone(git)
+            wrapper_source = (
+                "#!{0}\n"
+                "from pathlib import Path\n"
+                "import subprocess\n"
+                "import sys\n"
+                "repo = Path({1!r}).resolve()\n"
+                "real_git = {2!r}\n"
+                "args = sys.argv[1:]\n"
+                "if (len(args) < 3 or args[0] != '-C'\n"
+                "        or Path(args[1]).resolve() != repo):\n"
+                "    sys.stderr.write('git rev-parse must use -C <repo root>\\n')\n"
+                "    raise SystemExit(128)\n"
+                "args = args[2:]\n"
+                "if args != ['rev-parse', 'HEAD']:\n"
+                "    sys.stderr.write('unexpected git command\\n')\n"
+                "    raise SystemExit(128)\n"
+                "result = subprocess.run([real_git] + sys.argv[1:])\n"
+                "raise SystemExit(result.returncode)\n".format(
+                    sys.executable,
+                    str(Path(__file__).resolve().parents[1]),
+                    git,
+                )
+            )
+            wrapper_py = bin_dir / "git_wrapper.py"
+            wrapper_py.write_text(wrapper_source, encoding="utf-8")
+            if os.name == "nt":
+                (bin_dir / "git.cmd").write_text(
+                    '@"{0}" "{1}" %*\n'.format(sys.executable, wrapper_py),
+                    encoding="utf-8",
+                )
+            else:
+                wrapper = bin_dir / "git"
+                wrapper.write_text(wrapper_source, encoding="utf-8")
+                wrapper.chmod(0o755)
+            extra_env = {
+                "PATH": str(bin_dir) + os.pathsep + os.environ.get("PATH", "")
+            }
+            self._assert_cli_evidence(root, extra_env)
 
     def test_ai04_agent_uses_model_parity_evidence(self):
         loans = ("L6", "L7", "L13")
