@@ -329,7 +329,7 @@ class FinishLoanTests(unittest.TestCase):
             page = (run / "handoff.md").read_text(encoding="utf-8")
             self.assertIn("no prospectus found", page.split("## Limits & Fallbacks", 1)[1])
             self.assertIn("fallbacks: 1\n", out)
-            self.assertIn("verdict: not completed (data missing) (rule line 3)\n", out)
+            self.assertIn("verdict: refinance with conditions (rule line 6)\n", out)
 
     def test_archive_collision_suffix(self):
         with temp_workdir() as tmp, cache_env():
@@ -368,7 +368,7 @@ class FinishLoanTests(unittest.TestCase):
                 ),
             )
             self.assertEqual(lines[3], "fallbacks: 0")
-            self.assertEqual(lines[4], "verdict: not completed (data missing) (rule line 3)")
+            self.assertEqual(lines[4], "verdict: refinance with conditions (rule line 6)")
 
 
 if __name__ == "__main__":

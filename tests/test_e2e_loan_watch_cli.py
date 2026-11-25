@@ -54,20 +54,38 @@ class LoanWatchCliChainTests(unittest.TestCase):
         for name in ("handoff.md", "data.csv", "calcs.csv"):
             self.assertTrue((run_dir / name).is_file(), name)
 
+    def _loan_chain(self, root: Path, env: dict):
+        self._run(
+            ["tools/fetch.py", "loan", TRUST, ASSET, "--offline"], root, env
+        )
+        run_dir = root / "cre-credit" / "run"
+        cached = run_dir / "sources" / "rows" / "rows_L6.json"
+        self.assertTrue(cached.is_file(), "cached loan rows missing")
+        shutil.copyfile(cached, run_dir / "rows.json")
+        self._run(["tools/check.py"], root, env)
+        return self._run(["tools/finish.py"], root, env), run_dir
+
+    def _watch_chain(self, root: Path, env: dict):
+        self._run(
+            ["tools/fetch.py", "watch", TRUST,
+             "--loans", ASSET, "--offline"],
+            root, env,
+        )
+        run_dir = root / "cre-credit" / "run"
+        self._run(["tools/check.py"], root, env)
+        return self._run(["tools/finish.py"], root, env), run_dir
+
+    @staticmethod
+    def _calcs(run_dir: Path) -> dict:
+        with (run_dir / "calcs.csv").open(newline="", encoding="utf-8") as handle:
+            return {row["id"]: row for row in csv.DictReader(handle)}
+
     def test_loan_cli_chain(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "repo"
             self._copy_repo(root)
             env = self._environment()
-            self._run(
-                ["tools/fetch.py", "loan", TRUST, ASSET, "--offline"], root, env
-            )
-            run_dir = root / "cre-credit" / "run"
-            cached = run_dir / "sources" / "rows" / "rows_L6.json"
-            self.assertTrue(cached.is_file(), "cached loan rows missing")
-            shutil.copyfile(cached, run_dir / "rows.json")
-            self._run(["tools/check.py"], root, env)
-            result = self._run(["tools/finish.py"], root, env)
+            result, run_dir = self._loan_chain(root, env)
             self._assert_outputs(run_dir)
             self.assertTrue(
                 any(
@@ -81,32 +99,31 @@ class LoanWatchCliChainTests(unittest.TestCase):
             code_row = next(
                 (
                     row for row in data_rows
-                    if row["id"] == "L6_mostRecentDebtServiceCoverageCode"
+                    if row["id"] == "L6_P0_mostRecentDebtServiceCoverageCode"
                 ),
                 None,
             )
             self.assertIsNotNone(
                 code_row,
-                "data.csv is missing the decoded mostRecentDebtServiceCoverageCode row",
+                "data.csv is missing the property mostRecentDebtServiceCoverageCode row",
             )
-            self.assertEqual(code_row["quote"], DECODED_DSCR_CODE)
+            self.assertEqual(code_row["quote"], "F")
             self.assertEqual(code_row["value"], "")
+            handoff = (run_dir / "handoff.md").read_text(encoding="utf-8")
+            self.assertIn(
+                "{0} [L6_P0_mostRecentDebtServiceCoverageCode]".format(
+                    DECODED_DSCR_CODE
+                ),
+                handoff,
+                "decoded servicer DSCR code missing from handoff.md",
+            )
 
     def test_watch_cli_chain(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "repo"
             self._copy_repo(root)
             env = self._environment()
-            self._run(
-                [
-                    "tools/fetch.py", "watch", TRUST,
-                    "--loans", ASSET, "--offline",
-                ],
-                root, env,
-            )
-            run_dir = root / "cre-credit" / "run"
-            self._run(["tools/check.py"], root, env)
-            result = self._run(["tools/finish.py"], root, env)
+            result, run_dir = self._watch_chain(root, env)
             self._assert_outputs(run_dir)
             self.assertTrue(
                 any(
@@ -114,6 +131,63 @@ class LoanWatchCliChainTests(unittest.TestCase):
                     for line in result.stdout.splitlines()
                 ),
                 "finish.py stdout: {0}".format(result.stdout),
+            )
+
+    def test_loan_figures_computed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            self._copy_repo(root)
+            result, run_dir = self._loan_chain(root, self._environment())
+            self._assert_outputs(run_dir)
+            calcs = self._calcs(run_dir)
+            for row_id in ("L6_noi", "L6_ds", "L6_dscr", "L6_ltv", "L6_debt_yield"):
+                row = calcs.get(row_id)
+                self.assertIsNotNone(row, "calcs.csv missing " + row_id)
+                self.assertNotEqual(row["value"], "", row_id + " is not numeric")
+            self.assertNotEqual(
+                calcs["L6_rule_line"]["value"], "3",
+                "verdict fell to rule line 3; finish stdout: {0}".format(
+                    result.stdout
+                ),
+            )
+
+    def test_watch_three_months(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            self._copy_repo(root)
+            result, run_dir = self._watch_chain(root, self._environment())
+            self._assert_outputs(run_dir)
+            calcs = self._calcs(run_dir)
+            months = ("202608", "202609", "202610")
+            for month in months:
+                for number in range(1, 8):
+                    row_id = "L6_F{0}_M{1}".format(number, month)
+                    self.assertIn(row_id, calcs, "calcs.csv missing " + row_id)
+            self.assertNotEqual(
+                calcs["L6_rule_line"]["value"], "3",
+                "verdict fell to rule line 3; finish stdout: {0}".format(
+                    result.stdout
+                ),
+            )
+            handoff = (run_dir / "handoff.md").read_text(encoding="utf-8")
+            self.assertIn("## Monitoring", handoff)
+            monitoring = handoff.split("## Monitoring", 1)[1].split(
+                "## Flag Legend", 1
+            )[0]
+            for number in range(1, 8):
+                self.assertIn(
+                    "F{0} ".format(number), monitoring,
+                    "flag F{0} not printed in the monitoring table".format(number),
+                )
+            rows = [
+                line for line in monitoring.splitlines()
+                if line.startswith("| L6 |")
+            ]
+            self.assertEqual(len(rows), len(months), monitoring)
+            self.assertEqual(
+                [line.split("|")[2].strip() for line in rows],
+                ["M" + month for month in months],
+                monitoring,
             )
 
 
