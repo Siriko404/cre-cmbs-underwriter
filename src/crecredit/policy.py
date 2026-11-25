@@ -34,31 +34,53 @@ def _decimal(text) -> Decimal | None:
     return number if number.is_finite() else None
 
 
+def _unit(dotted: str) -> str:
+    if "_bp" in dotted:
+        return "bp"
+    if "months" in dotted:
+        return "months"
+    if "years" in dotted:
+        return "years"
+    if "dscr" in dotted or "debt_yield" in dotted:
+        return "x"
+    return "ratio"
+
+
 def data_rows(pol: dict, as_of: str) -> list[dict]:
     result: list[dict] = []
 
     def add(dotted: str, number: Decimal, label: str) -> None:
         result.append(rows.data_row(
-            "policy_" + dotted.replace(".", "_"), number, "", "assumption",
-            SOURCE, dotted, label, as_of,
+            "policy_" + dotted.replace(".", "_"), number, _unit(dotted),
+            "assumption", SOURCE, dotted, label, as_of,
         ))
 
-    def walk(node: dict, prefix: str) -> None:
-        for key, item in node.items():
-            if key.startswith("_"):
-                continue
-            dotted = prefix + "." + key if prefix else key
-            if isinstance(item, dict):
-                if "value" in item:
+    def walk(node, prefix: str) -> None:
+        if isinstance(node, dict):
+            for key, item in node.items():
+                if key.startswith("_"):
+                    continue
+                dotted = prefix + "." + key if prefix else key
+                if (isinstance(item, dict) and "value" in item
+                        and isinstance(item["value"], str)):
                     number = _decimal(item["value"])
                     if number is not None:
                         add(dotted, number, item.get("label", ""))
-                else:
+                elif isinstance(item, (dict, list)):
                     walk(item, dotted)
-            elif isinstance(item, str):
-                number = _decimal(item)
-                if number is not None:
-                    add(dotted, number, "")
+                elif isinstance(item, str):
+                    number = _decimal(item)
+                    if number is not None:
+                        add(dotted, number, "")
+        elif isinstance(node, list):
+            for index, item in enumerate(node):
+                child = "{0}_{1}".format(prefix, index)
+                if isinstance(item, (dict, list)):
+                    walk(item, child)
+                elif isinstance(item, str):
+                    number = _decimal(item)
+                    if number is not None:
+                        add(child, number, "")
 
     walk(pol, "")
     return result

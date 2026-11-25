@@ -2,7 +2,7 @@
 
 import io
 import unittest
-from contextlib import redirect_stdout
+from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -68,14 +68,40 @@ class FailClosedTests(unittest.TestCase):
                 def raise_it(error=exc):
                     raise error
 
-                buf = io.StringIO()
-                with redirect_stdout(buf):
+                err = io.StringIO()
+                with redirect_stderr(err):
                     code = failclosed.main_wrapper("finish", raise_it, run)
                 self.assertEqual(code, 1)
-                self.assertIn("FAILED: " + reason, buf.getvalue())
+                self.assertIn("FAILED: " + reason, err.getvalue())
                 failed = (run / "FAILED.md").read_text(encoding="utf-8")
                 self.assertIn("- step: " + step + "\n", failed)
                 self.assertIn("- reason: " + reason + "\n", failed)
+
+    def test_wrapper_streams(self):
+        with TemporaryDirectory() as tmp:
+            run = Path(tmp)
+
+            def stop():
+                raise errors.UserStop("Give the trust's SEC name or CIK")
+
+            out, err = io.StringIO(), io.StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                code = failclosed.main_wrapper("fetch", stop, run)
+            self.assertEqual(code, 2)
+            self.assertIn("Give the trust's SEC name or CIK", out.getvalue())
+            self.assertEqual(err.getvalue(), "")
+
+            reason = "network error from data.sec.gov after 3 retries: URLError"
+
+            def fail_it():
+                raise errors.StepFailed("fetch", reason)
+
+            out, err = io.StringIO(), io.StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                code = failclosed.main_wrapper("fetch", fail_it, run)
+            self.assertEqual(code, 1)
+            self.assertEqual(out.getvalue(), "")
+            self.assertEqual(err.getvalue(), "FAILED: " + reason + "\n")
 
 
 if __name__ == "__main__":

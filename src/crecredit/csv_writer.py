@@ -35,7 +35,7 @@ def write_calcs(path: Path, rows: list[dict]) -> None:
         for row in rows:
             if row.get("kind") == "note":
                 value, formula, inputs, note_text = (
-                    "", "", "", row.get("text", "")
+                    "", "", ";".join(row.get("refs", [])), row.get("text", "")
                 )
             else:
                 value = fmt_decimal(row.get("value"))

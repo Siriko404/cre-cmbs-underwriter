@@ -17,6 +17,10 @@ _LIMITS = (
     ("P5", "desk_debt_yield_min", "min", "debt_yield"),
 )
 _PERIOD_REASON = "unannualized sub-12-month NOI"
+_STRUCTURE_IDS = (
+    "rate", "constant", "amount_dscr", "amount_ltv", "amount_dy",
+    "amount", "binding", "dscr_at_amount", "covenant_ok",
+)
 
 
 def _note(row_id, text, refs, **fields):
@@ -142,6 +146,16 @@ def _build(prefix: str, rows_input, policy: dict, mode: str) -> list[dict]:
     payment_constant = None
 
     result = []
+    if reason is not None:
+        text = "not sized ({0})".format(reason)
+        for structure in _STRUCTURES:
+            for suffix in _STRUCTURE_IDS:
+                result.append(_note(
+                    prefix + "_" + structure + "_" + suffix, text, [],
+                    policy_line=structure,
+                ))
+        result.extend(_policy_checks(index, policy, ids))
+        return result
     for structure in _STRUCTURES:
         terms = policy["structures"][structure]
         rate_add = as_decimal(terms["rate_add"])

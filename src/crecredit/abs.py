@@ -64,12 +64,29 @@ def loan_filings(
     filings_root = submissions["filings"]
     by_date: dict[date, list[str]] = {}
 
-    def collect(section: dict) -> None:
-        for accession, form, filed in zip(
-            section.get("accessionNumber", []),
-            section.get("form", []),
-            section.get("filingDate", []),
-        ):
+    def collect(section) -> None:
+        if isinstance(section, list):
+            for item in section:
+                collect(item)
+            return
+        if not isinstance(section, dict):
+            return
+        if "accessionNumber" not in section:
+            inner = section.get("recent")
+            if isinstance(inner, dict):
+                collect(inner)
+            return
+        def as_list(value):
+            if isinstance(value, list):
+                return value
+            return [value] if value is not None else []
+
+        entries = zip(
+            as_list(section.get("accessionNumber")),
+            as_list(section.get("form")),
+            as_list(section.get("filingDate")),
+        )
+        for accession, form, filed in entries:
             if form != "ABS-EE":
                 continue
             filed_date = _as_date(filed)

@@ -70,7 +70,7 @@ class LoansTests(unittest.TestCase):
         result = loans.split("L6", rows, [], CODES, date(2026, 10, 26))
         notes = [r for r in result if r["id"] == "L6_whole_balance_usable"]
         self.assertTrue(notes)
-        self.assertIn("not verified unexpired", notes[0]["text"])
+        self.assertIn("amortizing after IO term", notes[0]["text"])
 
     def test_dscr_code_checked_before_single_filled(self):
         xml = make_xml(
@@ -216,16 +216,15 @@ class LoansTests(unittest.TestCase):
         self.assertTrue(usable_note.get("usable"))
 
         flips = [
-            ({"interestOnlyIndicator": "false"}, "the loan is not interest-only"),
-            ({"scheduledPrincipalAmount": "5"}, "scheduled principal is not zero"),
+            ({"interestOnlyIndicator": "false"}, "IO indicator not true"),
+            ({"scheduledPrincipalAmount": "5"}, "scheduled principal not zero"),
             ({"scheduledPrincipalBalanceSecuritizationAmount": "99"},
-             "the current balance differs from the securitization balance"),
+             "balance differs from securitization balance"),
             ({"originalAmortizationTermNumber": "360",
               "originalInterestOnlyTermNumber": "1"},
-             "the interest-only term has expired"),
-            ({"modifiedIndicator": "true"}, "the loan has been modified"),
-            ({"reportPeriodModificationIndicator": "true"},
-             "the loan was modified in the period"),
+             "amortizing after IO term"),
+            ({"modifiedIndicator": "true"}, "modified"),
+            ({"reportPeriodModificationIndicator": "true"}, "modified"),
         ]
         for change, reason in flips:
             loan = dict(base_loan, **change)
@@ -372,6 +371,154 @@ class InvalidNoteTests(unittest.TestCase):
         result = loans.split("L6", rows, [], CODES, date(2026, 10, 26))
         notes = [r for r in result if r["kind"] == "note"]
         self.assertTrue(any("interestOnlyIndicator" in (r.get("text", "") + " " + " ".join(r.get("refs", []))) for r in notes))
+
+
+class PinTests(unittest.TestCase):
+    def _asset(self, loan, properties, number="6"):
+        xml = make_xml(loan, properties, asset_number=number)
+        path, parsed = _parse(xml)
+        return path, loans.rows_for(path.parent, path.name, number, parsed[number])
+
+    def test_namespaced_xml(self):
+        xml = (
+            '<document xmlns="http://www.sec.gov/edgar/document/absee/cmbs/'
+            'assetdata"><assets><assetNumber>6</assetNumber>'
+            '<loanNumber>123</loanNumber></assets></document>'
+        )
+        path, parsed = _parse(xml)
+        self.assertEqual(parsed["6"]["loan"]["loanNumber"], "123")
+
+    def test_status_texts(self):
+        _, these_rows = self._asset(
+            {"reportPeriodEndScheduledLoanBalanceAmount": "100"}, [{}]
+        )
+        status = {r["id"]: r for r in loans.status("L6", these_rows, CODES)}
+        self.assertEqual(status["L6_liquidated"]["text"], "not liquidated")
+        self.assertIs(status["L6_liquidated"]["value_bool"], False)
+        self.assertEqual(status["L6_defeased"]["text"], "not defeased")
+        self.assertIs(status["L6_defeased"]["value_bool"], False)
+        self.assertEqual(
+            status["L6_special_servicing"]["text"],
+            "special servicing not active",
+        )
+        self.assertIs(status["L6_special_servicing"]["value_bool"], False)
+        self.assertEqual(status["L6_modified"]["text"], "not modified")
+        self.assertIs(status["L6_modified"]["value_bool"], False)
+
+        _, charged = self._asset(
+            {"reportPeriodEndScheduledLoanBalanceAmount": "0",
+             "modifiedIndicator": "true",
+             "mostRecentSpecialServicerTransferDate": "2026-01-01"},
+            [{"DefeasedStatusCode": "F"}],
+        )
+        status = {r["id"]: r for r in loans.status("L6", charged, CODES)}
+        self.assertEqual(status["L6_liquidated"]["text"], "liquidated")
+        self.assertIs(status["L6_liquidated"]["value_bool"], True)
+        self.assertEqual(status["L6_defeased"]["text"], "defeased")
+        self.assertIs(status["L6_defeased"]["value_bool"], True)
+        self.assertEqual(
+            status["L6_special_servicing"]["text"], "special servicing active"
+        )
+        self.assertEqual(status["L6_modified"]["text"], "modified")
+        self.assertIs(status["L6_modified"]["value_bool"], True)
+
+    def test_split_reason_strings(self):
+        loan = {
+            "interestOnlyIndicator": "false",
+            "scheduledPrincipalAmount": "5",
+            "reportPeriodEndScheduledLoanBalanceAmount": "100",
+            "scheduledPrincipalBalanceSecuritizationAmount": "99",
+            "originalAmortizationTermNumber": "360",
+            "originalInterestOnlyTermNumber": "1",
+            "originationDate": "01-01-2020",
+            "modifiedIndicator": "true",
+            "reportPeriodModificationIndicator": "true",
+            "modificationCode": "M",
+        }
+        _, these_rows = self._asset(loan, [{}])
+        result = loans.split("L6", these_rows, [], CODES, date(2026, 10, 26))
+        note = [r for r in result if r["id"] == "L6_whole_balance_usable"][0]
+        self.assertEqual(
+            note["text"],
+            "not computed (split, amortizing or modified): "
+            "IO indicator not true; scheduled principal not zero; "
+            "balance differs from securitization balance; "
+            "amortizing after IO term; modified",
+        )
+
+    def test_annualization_missing_inputs(self):
+        _, no_period = self._asset(
+            {"totalScheduledPrincipalInterestDueAmount": "100"},
+            [{"mostRecentDebtServiceCoverageCode": "F",
+              "mostRecentNetOperatingIncomeAmount": "1000",
+              "mostRecentDebtServiceAmount": "1200"}],
+        )
+        result = loans.annualization("L6", no_period, Decimal(1))
+        note = [r for r in result if r["id"] == "L6_annualization"][0]
+        self.assertEqual(note["text"], "not computed (financial period missing)")
+
+        _, no_pi = self._asset(
+            {"mostRecentDebtServiceCoverageCode": "F"},
+            [{"mostRecentNetOperatingIncomeAmount": "1000",
+              "mostRecentDebtServiceAmount": "1200",
+              "mostRecentFinancialsStartDate": "01-01-2026",
+              "mostRecentFinancialsEndDate": "12-31-2026"}],
+        )
+        result = loans.annualization("L6", no_pi, Decimal(1))
+        note = [r for r in result if r["id"] == "L6_annualization"][0]
+        self.assertEqual(note["text"], "not computed (scheduled P&I missing)")
+
+    def test_whole_share_fallback_trigger(self):
+        cutoff = {"id": "L6_whole_cutoff_balance", "value": Decimal("75")}
+        original = {"id": "L6_whole_original_balance", "value": Decimal("80")}
+        empty_cutoff = {"id": "L6_whole_cutoff_balance", "value": None}
+        self.assertEqual(
+            loans.whole_share("L6", [cutoff, original]), (Decimal("75"), False)
+        )
+        self.assertEqual(
+            loans.whole_share("L6", [original]), (Decimal("80"), True)
+        )
+        self.assertEqual(
+            loans.whole_share("L6", [cutoff]), (Decimal("75"), False)
+        )
+        self.assertEqual(
+            loans.whole_share("L6", [empty_cutoff, original]), (None, False)
+        )
+        self.assertEqual(loans.whole_share("L6", []), (None, False))
+
+    def test_consolidated_first_filled(self):
+        _, these_rows = self._asset(
+            {},
+            [
+                {"mostRecentDebtServiceCoverageCode": "C",
+                 "mostRecentNetOperatingIncomeAmount": "1200",
+                 "mostRecentDebtServiceAmount": "1000"},
+                {"mostRecentNetOperatingIncomeAmount": "900",
+                 "mostRecentDebtServiceAmount": "500"},
+            ],
+        )
+        by_id = {
+            r["id"]: r for r in loans.aggregate("L6", these_rows, CODES)
+        }
+        self.assertEqual(by_id["L6_noi"]["value"], Decimal("1200"))
+        self.assertEqual(by_id["L6_ds"]["value"], Decimal("1000"))
+        self.assertEqual(by_id["L6_dscr"]["value"], Decimal("1.2"))
+
+    def test_ds_zero_dscr_note(self):
+        _, these_rows = self._asset(
+            {},
+            [{"mostRecentDebtServiceCoverageCode": "C",
+              "mostRecentNetOperatingIncomeAmount": "1000",
+              "mostRecentDebtServiceAmount": "0"}],
+        )
+        by_id = {
+            r["id"]: r for r in loans.aggregate("L6", these_rows, CODES)
+        }
+        self.assertEqual(by_id["L6_dscr"]["kind"], "note")
+        self.assertEqual(
+            by_id["L6_dscr"]["text"],
+            "not computed (debt service is zero or missing)",
+        )
 
 
 if __name__ == "__main__":

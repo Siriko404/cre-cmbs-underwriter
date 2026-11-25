@@ -55,6 +55,30 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(row["locator"], "desk_dscr_min")
         self.assertEqual(row["as_of"], "2026-11-24")
 
+    def test_policy_list_rows(self):
+        by_id = {
+            row["id"]: row
+            for row in policy.data_rows(policy.load(), "2026-11-24")
+        }
+        for row_id, value, unit in [
+            ("policy_sensitivity_noi_0", D("-0.10"), "ratio"),
+            ("policy_sensitivity_cap_rate_bp_0", D("50"), "bp"),
+        ]:
+            self.assertIn(row_id, by_id, row_id)
+            self.assertEqual(by_id[row_id]["value"], value, row_id)
+            self.assertEqual(by_id[row_id]["unit"], unit, row_id)
+        self.assertEqual(
+            by_id["policy_flags_maturity_near_months"]["unit"], "months"
+        )
+        self.assertEqual(by_id["policy_sizing_dscr"]["unit"], "x")
+
+    def test_loan_fields_has_opex(self):
+        with open(paths.data_dir() / "loan_fields.json", encoding="utf-8") as fh:
+            fields = json.load(fh)
+        self.assertIn(
+            "mostRecentOperatingExpensesAmount", json.dumps(fields)
+        )
+
     def test_constant(self):
         self.assertAlmostEqual(
             mathx.constant(D("0.06"), D(30)),

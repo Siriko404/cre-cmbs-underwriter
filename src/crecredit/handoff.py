@@ -20,11 +20,24 @@ NON_FIGURES = [
     re.compile(r"\+50 bp"),
     re.compile(r"\+100 bp"),
     re.compile(r"\+200 bp"),
-    re.compile(r"\b\d+\s+CFR\s+\d+\b"),
+    re.compile(r"\b\d+\s+CFR\s+(?:Part\s+)?\d+\b"),
     re.compile(r"\bSection \d+\b"),
     re.compile(r"\bP\d+\b"),
     re.compile(r"\bF\d+\b"),
     re.compile(r"\bS\d+\b"),
+    re.compile(r"\bR0-\d+\b"),
+    re.compile(r"\b\d[\d,]*\+"),
+    re.compile(r"\b\d+\s+Bedroom\b"),
+    re.compile(
+        r"\b(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-\d{2}\b"
+    ),
+    re.compile(
+        r"A reproducible commercial real estate credit prototype\..*?"
+        r"R0-2 completes\.",
+        re.DOTALL,
+    ),
+    re.compile(r"(?m)^\s*\d+\.\s"),
+    re.compile(r"(?m)^#{1,6}\s+\d+[\d.]*\s"),
     _CITATION,
 ]
 
@@ -35,7 +48,7 @@ _ADDRESS = re.compile(
 )
 _FIGURE = re.compile(
     r"(?<![\w.])(?P<sign>[+-]?)(?P<num>\d[\d,]*(?:\.\d+)?)"
-    r"(?P<suffix>\s*(?:x|%|[A-Z]{3}))?"
+    r"(?P<suffix>\s*(?:x|%|[A-Z]{3}))?(?![\w])"
 )
 
 

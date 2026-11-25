@@ -78,6 +78,16 @@ class ContactTests(unittest.TestCase):
             )
             self.assertEqual(path.stat().st_mode & 0o777, 0o600)
 
+    def test_save_creates_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            contact.save("Jo Doe <jo@doe.io>", home)
+            directory = home / ".config" / "cre-credit"
+            self.assertTrue(directory.is_dir())
+            self.assertEqual(directory.stat().st_mode & 0o777, 0o700)
+            path = directory / "contact.txt"
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+
     def test_save_refuses_placeholder(self):
         with tempfile.TemporaryDirectory() as tmp:
             home = Path(tmp)

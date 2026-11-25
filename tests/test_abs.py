@@ -81,6 +81,43 @@ class LoanFilingsTests(unittest.TestCase):
             "filing_date": date(2026, 10, 13),
         }])
 
+    def test_duplicates_across_shard_boundary(self):
+        data = submissions((DUP_LOW, "ABS-EE", "2026-10-13"))
+        data["filings"]["files"] = [{"name": SHARD_NAME}]
+        shard = {
+            "accessionNumber": [DUP_HIGH, OLDER[0]],
+            "form": ["ABS-EE", "ABS-EE"],
+            "filingDate": ["2026-10-13", "2026-09-13"],
+        }
+        filings, duplicates = abs_mod.loan_filings(
+            data, date(2026, 11, 1), 3, lambda name: shard
+        )
+        self.assertEqual(
+            [row["accession"] for row in filings], [DUP_HIGH, OLDER[0]]
+        )
+        self.assertEqual(duplicates, [{
+            "accession": DUP_LOW,
+            "duplicate_of": DUP_HIGH,
+            "filing_date": date(2026, 10, 13),
+        }])
+
+    def test_shard_top_level_arrays(self):
+        data = submissions((RECENT, "ABS-EE", "2026-10-13"))
+        data["filings"]["files"] = [{"name": SHARD_NAME}]
+        shard = [
+            {"accessionNumber": OLDER[0], "form": "ABS-EE",
+             "filingDate": "2026-09-13"},
+            {"accessionNumber": OLDER[1], "form": "ABS-EE",
+             "filingDate": "2026-08-13"},
+        ]
+        filings, duplicates = abs_mod.loan_filings(
+            data, date(2026, 11, 1), 3, lambda name: shard
+        )
+        self.assertEqual(
+            [row["accession"] for row in filings], [RECENT] + OLDER
+        )
+        self.assertEqual(duplicates, [])
+
     def test_fewer_than_months(self):
         data = submissions(
             (RECENT, "ABS-EE", "2026-10-13"),
@@ -115,6 +152,21 @@ class LoanFileNameTests(unittest.TestCase):
             "filing_summary.txt",
         ])
         self.assertEqual(abs_mod.loan_file_name(index), "ex_102_doc.xml")
+
+    def test_loan_file_name_accession_from_directory(self):
+        index = {
+            "directory": {
+                "name": RECENT,
+                "item": [],
+            }
+        }
+        with self.assertRaises(StepFailed) as caught:
+            abs_mod.loan_file_name(index)
+        self.assertEqual(caught.exception.step, "fetch")
+        self.assertEqual(
+            caught.exception.reason,
+            "expected one ex-102 XML in {0}, found 0".format(RECENT),
+        )
 
     def test_loan_file_name_zero_or_two(self):
         zero = folder_index(RECENT, [RECENT + "-index.json"])

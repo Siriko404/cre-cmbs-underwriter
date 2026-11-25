@@ -72,11 +72,16 @@ _RANGE = {
     "value": "> 0",
     "loan_amount": "> 0",
 }
-_PROPERTY_TYPES = {
+_PROPERTY_ORDER = [
     "office", "retail", "industrial", "multifamily", "hotel",
     "self storage", "mixed use", "other",
-}
+]
+_PROPERTY_TYPES = set(_PROPERTY_ORDER)
 _SIZE_UNITS = {"units", "sqft"}
+_MONEY_KEYS = {
+    "annual_gross_rent", "annual_other_income", "annual_operating_expenses",
+    "value", "loan_amount",
+}
 
 
 def _is_number(v):
@@ -150,7 +155,8 @@ def validate(answers, as_of):
             if key == "property_type" and val is not None and isinstance(val, str):
                 if val not in _PROPERTY_TYPES:
                     errors.append("Invalid answer: {0} = {1} (allowed: {2}).".format(
-                        key, _fmt_val(val), ", ".join(sorted(_PROPERTY_TYPES))))
+                        key, _fmt_val(val), ", ".join(_PROPERTY_ORDER))
+                    )
                     continue
             if key == "size_unit" and val is not None and isinstance(val, str):
                 if val not in _SIZE_UNITS:
@@ -181,11 +187,11 @@ def validate(answers, as_of):
             # string length checks
             if key == "property_name" and val is not None and isinstance(val, str):
                 if val == "" or len(val) > 120:
-                    errors.append("Invalid answer: {0} = {1} (allowed: non-empty string, <= 120 chars).".format(key, _fmt_val(val)))
+                    errors.append("Invalid answer: {0} = {1} (allowed: <= 120 characters).".format(key, _fmt_val(val)))
                     continue
             if key == "city" and val is not None and isinstance(val, str):
                 if val == "" or len(val) > 80:
-                    errors.append("Invalid answer: {0} = {1} (allowed: non-empty string, <= 80 chars).".format(key, _fmt_val(val)))
+                    errors.append("Invalid answer: {0} = {1} (allowed: <= 80 characters).".format(key, _fmt_val(val)))
                     continue
 
     for key in unknown:
@@ -255,8 +261,18 @@ def data_rows(answers, as_of):
         else:
             value = ""
             quote = ""
+        if key in _MONEY_KEYS:
+            unit = str(answers.get("currency") or "")
+        elif key in ("occupancy", "rate"):
+            unit = "ratio"
+        elif key == "amortization_years":
+            unit = "years"
+        elif key == "size":
+            unit = str(answers.get("size_unit") or "")
+        else:
+            unit = ""
         result.append(rows.data_row(
-            "prop_" + key, value, "", "user", "user-stated",
+            "prop_" + key, value, unit, "user", "user-stated",
             "interview:" + key, quote, as_of,
         ))
     return result
@@ -386,36 +402,26 @@ def base_rows(answers):
 def echo_table(answers):
     if not isinstance(answers, dict):
         answers = {}
-    lines = ["key | answer"]
+    lines = []
     for key in KEYS:
         val = answers.get(key) if key in answers else None
-        lines.append("{0} | {1}".format(key, "" if val is None else val))
+        lines.append("{0}: {1}".format(
+            key, "(not provided)" if val is None else val
+        ))
     return "\n".join(lines)
 
 
-def cmhc_applies(answers, cities):
+def cmhc_applies(answers, covered: set[str]) -> bool:
     if not isinstance(answers, dict):
         return False
-    if str(answers.get("country")).lower() != "canada":
+    country = str(answers.get("country") or "").strip().casefold()
+    if country in ("ca", "canada"):
+        country = "canada"
+    if country != "canada":
         return False
     if answers.get("property_type") != "multifamily":
         return False
     city = answers.get("city")
     if not isinstance(city, str):
         return False
-    # extract city names
-    names = []
-    if isinstance(cities, list):
-        src = cities
-    elif isinstance(cities, dict):
-        src = cities.get("cities", [])
-    else:
-        src = []
-    for item in src:
-        if isinstance(item, str):
-            names.append(item)
-        elif isinstance(item, dict):
-            nm = item.get("name") or item.get("city") or item.get("cma")
-            if nm is not None:
-                names.append(str(nm))
-    return city.lower() in [n.lower() for n in names]
+    return city.casefold() in {str(name).casefold() for name in covered}

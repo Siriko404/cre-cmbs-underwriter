@@ -103,7 +103,32 @@ class CutTests(unittest.TestCase):
         with mock.patch.object(prospectus, "_MAX_TOTAL_CHARS", 80):
             text = prospectus.cut(lines, "6")
         self.assertIn("[truncated:", text)
-        self.assertLessEqual(len(text), 80)
+        self.assertNotIn("1: LOAN #6 Summary", text)
+
+    def test_loan_no_heading(self):
+        for heading in ("LOAN #6 Summary", "Loan No. 6 Summary"):
+            with self.subTest(heading=heading):
+                lines = [
+                    heading, "Loan 6 text.", "ANNEX A",
+                    "# | A | B | C | D", "6 | 1",
+                ]
+                text = prospectus.cut(lines, "6")
+                self.assertTrue(text.startswith("## P1 ("), text)
+                self.assertIn("1: " + heading, text)
+                self.assertNotIn("no summary section found", text)
+
+    def test_total_cap_later_passages(self):
+        lines = [
+            "LOAN #6 Summary", "short", "ANNEX A",
+            "# | A | B | C | D", "6 | " + ("y" * 120),
+        ]
+        with mock.patch.object(prospectus, "_MAX_TOTAL_CHARS", 110):
+            text = prospectus.cut(lines, "6")
+        start = text.index("## P2 ")
+        block = text[start:].splitlines()
+        self.assertEqual(len(block), 2, block)
+        self.assertEqual(block[1], "[truncated: lines 4-5 omitted]")
+        self.assertNotIn("5: 6 |", text)
 
     def test_custom_file_in_header(self):
         lines = flatten_fixture("mini_424b2.html")

@@ -296,7 +296,7 @@ def _single(properties, index, prefix):
     if ds == 0:
         result.append(_note(
             "{0}_dscr".format(prefix),
-            "not computed (debt service is zero)",
+            "not computed (debt service is zero or missing)",
             [noi_row["id"], ds_row["id"]],
         ))
     else:
@@ -338,7 +338,7 @@ def _summed(properties, indices, prefix):
     if ds == 0:
         result.append(_note(
             "{0}_dscr".format(prefix),
-            "not computed (debt service is zero)", noi_ids + ds_ids,
+            "not computed (debt service is zero or missing)", noi_ids + ds_ids,
         ))
     else:
         result.append(_derived(
@@ -418,7 +418,7 @@ def aggregate(prefix, rows, codes=None):
     if "consolidated" in description.lower() or (
         len(indices) == 1 and len(filled) == 1
     ):
-        if len(filled) == 1:
+        if filled:
             result.extend(_single(properties, filled[0], prefix))
             return result
         reason = "property NOI missing" if any(
@@ -502,6 +502,23 @@ def _fallback_noi_uw(properties, indices):
     return total
 
 
+def whole_share(prefix, rows):
+    """Select the prospectus whole balance, falling back to the original only
+    when no cut-off balance row exists. Returns ``(value, used_fallback)``.
+    """
+    by_id = {
+        row.get("id"): row for row in rows
+        if isinstance(row, dict) and row.get("id")
+    }
+    cutoff = by_id.get("{0}_whole_cutoff_balance".format(prefix))
+    if cutoff is not None:
+        return _row_decimal(cutoff), False
+    original = by_id.get("{0}_whole_original_balance".format(prefix))
+    if original is not None:
+        return _row_decimal(original), True
+    return None, False
+
+
 def _figure(by_id, row_id, fallback):
     if row_id in by_id:
         val = _row_decimal(by_id[row_id])
@@ -572,19 +589,28 @@ def annualization(prefix, rows, whole_share):
             _note(class_id, "unclear ({0})".format(reason), [ratio_id]),
         ]
 
+    def not_computed(reason, extra=None):
+        text = "not computed ({0})".format(reason)
+        refs = inputs + [row["id"] for row in (extra or []) if isinstance(row, dict)]
+        return basis_rows + [
+            _note(ratio_id, text, refs),
+            _note(class_id, text, [ratio_id]),
+        ]
+
     if not ds_rows:
         return unclear("annualization unclear (debt service missing)")
     ds = sum((_row_decimal(row) for row in ds_rows), Decimal(0))
     total = _row_decimal(total_row)
     if total is None or total == 0:
-        return unclear("annualization unclear (scheduled P&I missing)")
+        return not_computed("scheduled P&I missing")
     if share is None or share <= 0:
         return unclear("annualization unclear")
     if months is None or months <= 0:
-        return unclear(
-            "annualization unclear (financial period missing: "
-            "mostRecentFinancialsStartDate)"
-        )
+        period_rows = [
+            properties.get(index, {}).get(element)
+            for index in indices for element in (_START, _END)
+        ]
+        return not_computed("financial period missing", period_rows)
 
     denominator = Decimal(12) * total * share
     ratio = ds / denominator
@@ -652,50 +678,41 @@ def _whole_balance_usable(loan, file_date):
     io_raw = interest_only.get("raw_text") if isinstance(interest_only, dict) else interest_only
     io_parsed = parse_bool(str(io_raw).strip() if io_raw is not None else None)
     if io_parsed is not True:
-        if io_raw is not None and io_parsed is None:
-            reasons.append(
-                "the loan is not interest-only (interestOnlyIndicator)"
-            )
-        else:
-            reasons.append("the loan is not interest-only")
+        reasons.append("IO indicator not true")
     principal = _row_decimal(loan.get("scheduledPrincipalAmount"))
     if not _zero_or_none(principal):
-        reasons.append("scheduled principal is not zero")
+        reasons.append("scheduled principal not zero")
     current = _row_decimal(loan.get("reportPeriodEndScheduledLoanBalanceAmount"))
     securitization = _row_decimal(
         loan.get("scheduledPrincipalBalanceSecuritizationAmount")
     )
     if current is None or securitization is None or current != securitization:
-        reasons.append("the current balance differs from the securitization balance")
+        reasons.append("balance differs from securitization balance")
     amortization = _int_element(loan, "originalAmortizationTermNumber")
     if amortization != 0:
         io_term = _int_element(loan, "originalInterestOnlyTermNumber")
         origination_row = loan.get("originationDate")
-        origination_raw = origination_row.get("raw_text") if isinstance(origination_row, dict) else origination_row
+        origination_raw = (
+            origination_row.get("raw_text")
+            if isinstance(origination_row, dict) else origination_row
+        )
         origination = parse_date(origination_raw)
         if io_term is None or origination is None or file_date is None:
-            if origination is None and origination_raw is not None:
-                reasons.append(
-                    "the interest-only term is not verified unexpired "
-                    "(originationDate)"
-                )
-            elif io_term is None:
-                reasons.append(
-                    "the interest-only term is not verified unexpired "
-                    "(originalInterestOnlyTermNumber)"
-                )
-            else:
-                reasons.append("the interest-only term is not verified unexpired")
+            reasons.append("amortizing after IO term")
         elif file_date >= _add_months(origination, io_term):
-            reasons.append("the interest-only term has expired")
-    modified = loan.get("modifiedIndicator")
-    mod_raw = modified.get("raw_text") if isinstance(modified, dict) else modified
-    if parse_bool(str(mod_raw).strip() if mod_raw is not None else None) is True:
-        reasons.append("the loan has been modified")
-    period_modified = loan.get("reportPeriodModificationIndicator")
-    pm_raw = period_modified.get("raw_text") if isinstance(period_modified, dict) else period_modified
-    if parse_bool(str(pm_raw).strip() if pm_raw is not None else None) is True:
-        reasons.append("the loan was modified in the period")
+            reasons.append("amortizing after IO term")
+    modified = False
+    for element in ("modifiedIndicator", "reportPeriodModificationIndicator"):
+        row = loan.get(element)
+        raw = row.get("raw_text") if isinstance(row, dict) else row
+        if parse_bool(str(raw).strip() if raw is not None else None) is True:
+            modified = True
+    code_row = loan.get("modificationCode")
+    code_raw = code_row.get("raw_text") if isinstance(code_row, dict) else code_row
+    if str(code_raw or "").strip():
+        modified = True
+    if modified:
+        reasons.append("modified")
     return not reasons, reasons
 
 
@@ -782,19 +799,14 @@ def status(prefix, rows, codes):
     liquidated_refs = [
         row["id"] for row in (balance_row, liquidation_row) if isinstance(row, dict)
     ]
-    liquidated_text = (
-        "liquidated (zero balance or liquidation code)"
-        if liquidated else "not liquidated"
-    )
+    liquidated_text = "liquidated" if liquidated else "not liquidated"
     result.append(_note(
         "{0}_liquidated".format(prefix), liquidated_text, liquidated_refs,
         liquidated=liquidated, value_bool=bool(liquidated),
     ))
 
     defeased, defeased_refs = _defeased(properties, indices, codes)
-    defeased_text = (
-        "defeased (Full Defeasance)" if defeased else "not defeased"
-    )
+    defeased_text = "defeased" if defeased else "not defeased"
     result.append(_note(
         "{0}_defeased".format(prefix), defeased_text, defeased_refs,
         defeased=defeased, value_bool=bool(defeased),
