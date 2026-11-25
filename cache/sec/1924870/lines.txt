@@ -1,0 +1,73 @@
+Public CMBS prospectus; curated offline fixture.
+LOAN #6 Summary
+Cut-off balance 40000000 USD.
+Appraised value 132500000 USD.
+Appraisal Date 10/27/2021
+Sponsor Example Sponsor LLC.
+Largest tenant Tenant A.
+LOAN #7 Summary
+Cut-off balance 43000000 USD.
+Appraised value 142500000 USD.
+Appraisal Date 10/27/2021
+Sponsor Example Sponsor LLC.
+Largest tenant Tenant A.
+LOAN #11 Summary
+Cut-off balance 46000000 USD.
+Appraised value 152500000 USD.
+Appraisal Date 10/27/2021
+Sponsor Example Sponsor LLC.
+Largest tenant Tenant A.
+LOAN #13 Summary
+Cut-off balance 49000000 USD.
+Appraised value 162500000 USD.
+Appraisal Date 10/27/2021
+Sponsor Example Sponsor LLC.
+Largest tenant Tenant A.
+LOAN #20 Summary
+Cut-off balance 52000000 USD.
+Appraised value 172500000 USD.
+Appraisal Date 10/27/2021
+Sponsor Example Sponsor LLC.
+Largest tenant Tenant A.
+LOAN #23 Summary
+Cut-off balance 55000000 USD.
+Appraised value 182500000 USD.
+Appraisal Date 10/27/2021
+Sponsor Example Sponsor LLC.
+Largest tenant Tenant A.
+LOAN #24 Summary
+Cut-off balance 58000000 USD.
+Appraised value 192500000 USD.
+Appraisal Date 10/27/2021
+Sponsor Example Sponsor LLC.
+Largest tenant Tenant A.
+LOAN #28 Summary
+Cut-off balance 61000000 USD.
+Appraised value 202500000 USD.
+Appraisal Date 10/27/2021
+Sponsor Example Sponsor LLC.
+Largest tenant Tenant A.
+LOAN #29 Summary
+Cut-off balance 64000000 USD.
+Appraised value 212500000 USD.
+Appraisal Date 10/27/2021
+Sponsor Example Sponsor LLC.
+Largest tenant Tenant A.
+LOAN #30 Summary
+Cut-off balance 67000000 USD.
+Appraised value 222500000 USD.
+Appraisal Date 10/27/2021
+Sponsor Example Sponsor LLC.
+Largest tenant Tenant A.
+ANNEX A Mortgage Loan Characteristics
+# | Loan No. | Cut-off Balance | Appraised Value | Appraisal Date | Phase I Report Date | Phase II Report Date | Engineering Report Date
+6 | 6 | 40000000 | 132500000 | 10/27/2021 | 09/15/2021 | 09/20/2021 | 09/25/2021
+7 | 7 | 43000000 | 142500000 | 10/27/2021 | 09/15/2021 | 09/20/2021 | 09/25/2021
+11 | 11 | 46000000 | 152500000 | 10/27/2021 | 09/15/2021 | 09/20/2021 | 09/25/2021
+13 | 13 | 49000000 | 162500000 | 10/27/2021 | 09/15/2021 | 09/20/2021 | 09/25/2021
+20 | 20 | 52000000 | 172500000 | 10/27/2021 | 09/15/2021 | 09/20/2021 | 09/25/2021
+23 | 23 | 55000000 | 182500000 | 10/27/2021 | 09/15/2021 | 09/20/2021 | 09/25/2021
+24 | 24 | 58000000 | 192500000 | 10/27/2021 | 09/15/2021 | 09/20/2021 | 09/25/2021
+28 | 28 | 61000000 | 202500000 | 10/27/2021 | 09/15/2021 | 09/20/2021 | 09/25/2021
+29 | 29 | 64000000 | 212500000 | 10/27/2021 | 09/15/2021 | 09/20/2021 | 09/25/2021
+30 | 30 | 67000000 | 222500000 | 10/27/2021 | 09/15/2021 | 09/20/2021 | 09/25/2021

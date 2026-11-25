@@ -1,0 +1,24 @@
+{
+  "answers": {
+    "amortization_years": 30,
+    "annual_gross_rent": 1500000,
+    "annual_operating_expenses": 600000,
+    "annual_other_income": 60000,
+    "city": "Ottawa",
+    "country": "Canada",
+    "currency": "CAD",
+    "interest_only": false,
+    "loan_amount": 14000000,
+    "maturity_date": "2031-01-01",
+    "occupancy": 0.96,
+    "property_name": "Sample Multifamily",
+    "property_type": "multifamily",
+    "rate": 0.05,
+    "size": 100,
+    "size_unit": "units",
+    "value": 22000000,
+    "value_date": "2026-01-15"
+  },
+  "confirmed": true,
+  "mode": "property"
+}
