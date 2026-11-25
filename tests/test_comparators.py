@@ -778,6 +778,42 @@ class CliEvidenceTests(unittest.TestCase):
             }
             self._assert_cli_evidence(root, extra_env)
 
+    def test_ins02_writes_markdown(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ev = Path(tmp) / "evidence"
+            ev.mkdir()
+            run_payloads = [
+                {"name": name, "exit_code": 0, "manual_edits": 0,
+                 "stdout": "finish ok"}
+                for name in ("offline_loan", "property", "online_loan")
+            ]
+            runs = [
+                self._write_json(tmp, "run{0}.json".format(index), run)
+                for index, run in enumerate(run_payloads)
+            ]
+            controls = [
+                self._write_json(tmp, "ctrl{0}.json".format(index), {
+                    "name": name, "stdout": stdout,
+                })
+                for index, (name, stdout) in enumerate([
+                    ("skill_removed", "SKILL.md missing; run install.py"),
+                    ("no_contact", CONTACT_MESSAGE),
+                ])
+            ]
+            self._run_cli("ins02_check", runs + controls, ev)
+            md_path = ev / "ins02_claude_live.md"
+            self.assertTrue(md_path.is_file(), md_path)
+            md = md_path.read_text(encoding="utf-8")
+            payload = json.loads(
+                (ev / "ins02_check.json").read_text(encoding="utf-8")
+            )
+            self.assertIn("INS-02", md)
+            self.assertIn("```json", md)
+            self.assertIn("```", md[md.index("```json") + 5:])
+            self.assertIn(
+                json.dumps(payload, sort_keys=True, indent=2), md
+            )
+
     def test_ai04_agent_uses_model_parity_evidence(self):
         loans = ("L6", "L7", "L13")
         kept = [kept_row(loan + "_noi", 100) for loan in loans]

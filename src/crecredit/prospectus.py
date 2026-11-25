@@ -14,9 +14,9 @@ _MAX_PASSAGE_CHARS = 8000
 _MAX_PASSAGE_ROWS = 100
 _MAX_TOTAL_CHARS = 150000
 
-_TOTAL_RESERVE = 64
-
-_LOAN_ANY = re.compile(r"^LOAN #\d+\b", re.IGNORECASE)
+_LOAN_ANY = re.compile(
+    r"^(?:LOAN|Loan)\s+(?:#|No\.)\s*\d+\b", re.IGNORECASE
+)
 _ANNEX = re.compile(r"^(ANNEX|Annex) A\b", re.IGNORECASE)
 _HEADER_FIRST_CELLS = frozenset({"#", "loan no.", "loan #"})
 
@@ -130,7 +130,11 @@ def flatten(html: bytes) -> list[str]:
 
 
 def _loan_heading(line: str, number: str) -> bool:
-    return re.match(r"^LOAN #" + re.escape(number) + r"\b", line, re.IGNORECASE) is not None
+    return re.match(
+        r"^(?:LOAN|Loan)\s+(?:#|No\.)\s*" + re.escape(number) + r"\b",
+        line,
+        re.IGNORECASE,
+    ) is not None
 
 
 def _is_row(line: str) -> bool:
@@ -204,16 +208,24 @@ def _annex_indices(lines: list[str], number: str) -> list[int] | None:
 
 
 def _render_passage(
-    number: int, indices: list[int], lines: list[str], file: str
-) -> str:
+    number: int, indices: list[int], lines: list[str], file: str,
+    budget: int | None = None,
+) -> str | None:
     included: list[tuple[int, str]] = []
     used = 0
     rows = 0
+    provisional = "## P{0} (file: {1}, lines {2}-{3})\n".format(
+        number, file, indices[0] + 1, indices[-1] + 1
+    )
+    if budget is not None and len(provisional) > budget:
+        return None
     for index in indices:
         text = lines[index]
         rendered = "{0}: {1}\n".format(index + 1, text)
         is_row = _is_row(text)
         if used + len(rendered) > _MAX_PASSAGE_CHARS:
+            break
+        if budget is not None and len(provisional) + used + len(rendered) > budget:
             break
         if is_row and rows >= _MAX_PASSAGE_ROWS:
             break
@@ -248,28 +260,38 @@ def cut(
     number = str(asset_number)
     blocks: list[str] = []
     passage_no = 0
+    used = 0
+
+    def add(indices: list[int]) -> None:
+        nonlocal used
+        nonlocal passage_no
+        passage_no += 1
+        remaining = _MAX_TOTAL_CHARS - used
+        rendered = _render_passage(passage_no, indices, lines, file, remaining)
+        first = indices[0] + 1
+        last = indices[-1] + 1
+        if rendered is None or len(rendered) > remaining:
+            header = "## P{0} (file: {1}, lines {2}-{3})\n".format(
+                passage_no, file, first, last
+            )
+            blocks.append(header)
+            blocks.append(
+                "[truncated: lines {0}-{1} omitted]\n".format(first, last)
+            )
+            return
+        blocks.append(rendered)
+        used += len(rendered)
 
     summary = _summary_indices(lines, number)
     if summary is None:
         blocks.append("no summary section found for loan {0}\n".format(number))
     else:
-        passage_no += 1
-        blocks.append(_render_passage(passage_no, summary, lines, file))
+        add(summary)
 
     annex = _annex_indices(lines, number)
     if annex is None:
         blocks.append("no annex row found for loan {0}\n".format(number))
     else:
-        passage_no += 1
-        blocks.append(_render_passage(passage_no, annex, lines, file))
+        add(annex)
 
-    text = "".join(blocks)
-    if len(text) > _MAX_TOTAL_CHARS:
-        kept = text[: _MAX_TOTAL_CHARS - _TOTAL_RESERVE]
-        seen = [int(match.group(1)) for match in re.finditer(r"(?m)^(\d+): ", kept)]
-        omitted_first = seen[-1] + 1 if seen else 1
-        truncation = "[truncated: lines {0}-{1} omitted]\n".format(
-            omitted_first, len(lines)
-        )
-        text = kept + truncation
-    return text
+    return "".join(blocks)

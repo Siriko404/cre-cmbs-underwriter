@@ -6,6 +6,21 @@ from decimal import Decimal
 from crecredit import handoff, rows
 
 
+HONEST_CLAIM = (
+    "A reproducible commercial real estate credit prototype. "
+    "For a public CMBS loan, code re-reads every SEC Form ABS-EE XML element "
+    "and checks every AI-quoted 424B2 prospectus line; for a user-described "
+    "property, inputs are user-stated and labelled as such; for Canadian "
+    "multifamily properties and market exhibits, CMHC Rental Market Survey "
+    "cells carry their reliability letters and cover 3+ unit rental apartments "
+    "and row houses only. Code runs every calculation from one written policy "
+    "file and writes all inputs and outputs to CSV. No machine learning. "
+    "Not for credit approval; policy limits are desk choices, and the 85% US "
+    "supervisory LTV ceiling reference (12 CFR Part 34, Subpart D, Appendix A) "
+    "is unverified until R0-2 completes."
+)
+
+
 def data(rid, value, cls="xml", source="prospectus.xml", quote=None):
     return rows.data_row(
         rid, None if value is None else Decimal(value),
@@ -225,6 +240,48 @@ class AuditTests(unittest.TestCase):
                 "123 Main Street and 456 Oak Avenue [L6_q]", [row], []
             ),
             ["mismatch 123 vs L6_q=1", "mismatch 456 vs L6_q=1"],
+        )
+
+    def test_x_and_percent_suffix_audited(self):
+        self.assertEqual(
+            handoff.audit("2.26x [L6_dscr]", [], [calc("L6_dscr", "2.2647")]),
+            [],
+        )
+        self.assertEqual(
+            handoff.audit("2.27x [L6_dscr]", [], [calc("L6_dscr", "2.2647")]),
+            ["mismatch 2.27x vs L6_dscr=2.2647"],
+        )
+        self.assertEqual(
+            handoff.audit("65.5% [L6_ltv]", [], [calc("L6_ltv", "0.655094")]),
+            [],
+        )
+        self.assertEqual(
+            handoff.audit("65.5% [L6_ltv]", [], [calc("L6_ltv", "0.65")]),
+            ["mismatch 65.5% vs L6_ltv=0.65"],
+        )
+
+    def test_non_figures_d30(self):
+        page = "\n".join([
+            "Form 424B2; coverage 3+ units; threshold 10,000+ population.",
+            "1 Bedroom, Oct-24, R0-2, 12 CFR Part 34.",
+            HONEST_CLAIM,
+        ])
+        self.assertEqual(handoff.audit(page, [], []), [])
+
+    def test_token_rule(self):
+        page = "\n".join([
+            "L6 S1 424B2 ABS-EE",
+            "1. First item",
+            "2. Second item",
+        ])
+        self.assertEqual(handoff.audit(page, [], []), [])
+        self.assertEqual(
+            handoff.audit("3. Third item", [], []), []
+        )
+        self.assertEqual(
+            handoff.audit("2.26x trailing [L6_dscr]", [],
+                          [calc("L6_dscr", "2.2647")]),
+            [],
         )
 
 

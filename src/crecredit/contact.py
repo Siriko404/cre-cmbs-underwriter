@@ -43,7 +43,8 @@ def resolve(env: Mapping = os.environ, home: Path = Path.home()) -> str:
 def save(value: str, home: Path) -> None:
     validated = _validate(value)
     directory = home / ".config" / "cre-credit"
-    directory.mkdir(parents=True, exist_ok=True)
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    directory.chmod(0o700)
     path = directory / "contact.txt"
     path.write_text(validated, encoding="utf-8")
     path.chmod(0o600)

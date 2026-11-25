@@ -6,7 +6,7 @@ import argparse
 import json
 from pathlib import Path
 
-from tests.evidence import write_evidence
+from tests.evidence import evidence_path, write_evidence
 
 try:
     from crecredit.contact import MESSAGE as CONTACT_MESSAGE
@@ -49,6 +49,20 @@ def check(runs: list[dict], controls: list[dict]) -> dict:
     }
 
 
+def write_markdown(result: dict, path: Path) -> None:
+    payload = json.dumps(result, sort_keys=True, indent=2)
+    path.write_text(
+        "# INS-02: Claude Code live runs\n\n"
+        "Result: {0}\n\n"
+        "Runs: {1}; controls: {2}\n\n"
+        "```json\n{3}\n```\n".format(
+            "PASS" if result["pass"] else "FAIL",
+            result["runs"], result["controls"], payload,
+        ),
+        encoding="utf-8",
+    )
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("runs", nargs=3, help="three run JSON files")
@@ -63,6 +77,7 @@ def main(argv=None):
     ]
     result = check(runs, controls)
     write_evidence("ins02_check", result)
+    write_markdown(result, evidence_path("ins02_claude_live").with_suffix(".md"))
     return 0
 
 

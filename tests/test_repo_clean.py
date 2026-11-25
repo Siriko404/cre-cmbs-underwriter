@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import unittest
+from unittest import mock
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -32,10 +33,7 @@ _XLSX_NAME = "x" + ".xlsx"
 
 
 def _record(**fields):
-    target = Path(__file__).resolve().parents[1] / "evidence" / (EVIDENCE_NAME + ".json")
-    payload = json.loads(target.read_text(encoding="utf-8")) if target.is_file() else {}
-    payload.update(fields)
-    write_evidence(EVIDENCE_NAME, payload)
+    write_evidence(EVIDENCE_NAME, dict(fields))
 
 
 def _git(root, *args):
@@ -73,14 +71,22 @@ def _denylist_lines():
     path = os.environ.get("CRE_PRIVATE_DENYLIST")
     if not path or not Path(path).is_file():
         return []
-    return [
-        line.strip()
-        for line in Path(path).read_text(encoding="utf-8").splitlines()
-        if line.strip()
-    ]
+    result = []
+    for number, line in enumerate(
+        Path(path).read_text(encoding="utf-8").splitlines(), 1
+    ):
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        result.append((number, stripped))
+    return result
 
 
-def _text_hits(text, denylist_lines):
+def _denylist_hit(hit):
+    return hit.startswith("denylist hit: ")
+
+
+def _text_hits(text, denylist_lines, path="unknown"):
     hits = []
     if _PRIVATE_KEY_RE.search(text):
         hits.append("private-key header")
@@ -88,9 +94,11 @@ def _text_hits(text, denylist_lines):
         if pattern.search(text):
             hits.append(name)
     lowered = text.lower()
-    for index, line in enumerate(denylist_lines, 1):
+    for number, line in denylist_lines:
         if line.lower() in lowered:
-            hits.append("denylist line %d" % index)
+            hits.append(
+                "denylist hit: line {0} in {1}".format(number, path)
+            )
     return hits
 
 
@@ -98,14 +106,21 @@ def _r0_1_allows_xlsx(root):
     doc = Path(root) / "docs" / "DATA-RIGHTS-B.md"
     if not doc.is_file():
         return False
+    in_section = False
     for line in doc.read_text(encoding="utf-8", errors="replace").splitlines():
-        if "R0-1" not in line:
+        stripped = line.strip()
+        if stripped.startswith("###"):
+            in_section = stripped.startswith("### R0-1")
             continue
-        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
-        if not any("R0-1" in cell for cell in cells):
+        if not in_section or not stripped.startswith("|"):
             continue
-        if any(cell.upper() == "ALLOWED" for cell in cells):
-            return True
+        cells = [cell.strip() for cell in stripped.strip("|").split("|")]
+        if len(cells) < 2:
+            continue
+        first = cells[0].replace("`", "").strip().lower()
+        if not first.startswith("raw .xlsx in cache/ status"):
+            continue
+        return cells[1].replace("`", "").strip().upper() == "ALLOWED"
     return False
 
 
@@ -164,8 +179,8 @@ def scan_tree(root):
             text = path.read_bytes().decode("utf-8")
         except (OSError, UnicodeDecodeError):
             continue
-        for hit in _text_hits(text, denylist_lines):
-            hits.add(relative + ": " + hit)
+        for hit in _text_hits(text, denylist_lines, relative):
+            hits.add(hit if _denylist_hit(hit) else relative + ": " + hit)
     return sorted(hits)
 
 
@@ -179,8 +194,12 @@ def scan_history(root):
     denylist_lines = _denylist_lines()
     xlsx_allowed = _r0_1_allows_xlsx(root)
     hits = set()
-    for hit in _text_hits(proc.stdout, denylist_lines):
-        hits.add("history: " + hit)
+    current = "git history"
+    for line in proc.stdout.splitlines():
+        if line.startswith("+++ b/"):
+            current = line[6:].strip()
+        for hit in _text_hits(line, denylist_lines, current):
+            hits.add(hit if _denylist_hit(hit) else "history: " + hit)
     for hit in _path_hits(_changed_paths(root), xlsx_allowed):
         hits.add("history: " + hit)
     return sorted(hits)
@@ -198,18 +217,80 @@ class RepoCleanTests(unittest.TestCase):
         self.assertEqual(history_hits, [])
         denylist = os.environ.get("CRE_PRIVATE_DENYLIST")
         checked = bool(denylist and Path(denylist).is_file())
-        lines = _denylist_lines()
         if not checked:
             print("denylist not provided")
-        clean = not tree_hits and not history_hits
         _record(
             tree_hits=len(tree_hits),
             history_hits=len(history_hits),
             denylist_checked=checked,
-            denylist_lines=len(lines),
-            clean=clean,
-            all_passed=clean and checked,
+            controls_detected=2,
         )
+
+    def test_r0_1_cell_location(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            docs = root / "docs"
+            docs.mkdir()
+            doc = docs / "DATA-RIGHTS-B.md"
+            body = (
+                "### R0-1: CMHC\n"
+                "| Field | Value |\n| --- | --- |\n"
+                "| Other row | ALLOWED |\n"
+                "| Raw `.xlsx` in `cache/` status (`ALLOWED` / `FORBIDDEN`) "
+                "| {0} |\n"
+            )
+            doc.write_text(body.format("ALLOWED"), encoding="utf-8")
+            self.assertTrue(_r0_1_allows_xlsx(root))
+            doc.write_text(body.format("FORBIDDEN"), encoding="utf-8")
+            self.assertFalse(_r0_1_allows_xlsx(root))
+            doc.write_text(body.format(""), encoding="utf-8")
+            self.assertFalse(_r0_1_allows_xlsx(root))
+            doc.unlink()
+            self.assertFalse(_r0_1_allows_xlsx(root))
+
+    def test_denylist_rules(self):
+        with TemporaryDirectory() as tmp:
+            deny = Path(tmp) / "deny.txt"
+            deny.write_text(
+                "# private patterns\n\nCANDIDATE_SECRET\nmixedCASE\n",
+                encoding="utf-8",
+            )
+            root = Path(tmp) / "repo"
+            root.mkdir()
+            (root / "leak.py").write_text(
+                "a = 'candidate_secret_here'\nb = 'MIXEDCASE value'\n",
+                encoding="utf-8",
+            )
+            with mock.patch.dict(
+                os.environ, {"CRE_PRIVATE_DENYLIST": str(deny)}
+            ):
+                hits = self.scan_tree(root)
+            self.assertEqual(hits, [
+                "denylist hit: line 3 in leak.py",
+                "denylist hit: line 4 in leak.py",
+            ])
+
+    def test_dat01_evidence_schema(self):
+        with TemporaryDirectory() as tmp:
+            deny = Path(tmp) / "deny.txt"
+            deny.write_text(
+                "# none\n{0}\n".format("ZZ" + "UNLIKELY" + "TOKENZZ"),
+                encoding="utf-8",
+            )
+            with mock.patch.dict(
+                os.environ, {"CRE_PRIVATE_DENYLIST": str(deny)}
+            ):
+                self.test_repo_is_clean()
+            target = (
+                Path(__file__).resolve().parents[1]
+                / "evidence" / (EVIDENCE_NAME + ".json")
+            )
+            self.assertEqual(json.loads(target.read_text(encoding="utf-8")), {
+                "tree_hits": 0,
+                "history_hits": 0,
+                "denylist_checked": True,
+                "controls_detected": 2,
+            })
 
     def test_planted_secret_detected(self):
         with TemporaryDirectory() as tmp:

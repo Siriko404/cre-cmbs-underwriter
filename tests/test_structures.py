@@ -1,9 +1,10 @@
 """Refinance sizing, structures and policy checks (s.5.4)."""
 
+import ast
 import unittest
 from decimal import Decimal as D, getcontext
 
-from crecredit import cre_structures, policy, rows
+from crecredit import cite, cre_sensitivity, cre_structures, policy, rows
 
 getcontext().prec = 28
 
@@ -98,6 +99,59 @@ class StructureTests(unittest.TestCase):
                     )
                     self.assertEqual(row["kind"], "note", row["id"])
                     self.assertEqual(row["text"], want, row["id"])
+
+    def test_not_sized_all_nine_ids(self):
+        suffixes = (
+            "rate", "constant", "amount_dscr", "amount_ltv", "amount_dy",
+            "amount", "binding", "dscr_at_amount", "covenant_ok",
+        )
+        result = self.call(base_rows(
+            annualization="period (3 months; ratio = 0.25)"
+        ))
+        for structure in ("S1", "S2"):
+            for suffix in suffixes:
+                row = self.row(
+                    result, PREFIX + "_" + structure + "_" + suffix
+                )
+                self.assertEqual(row["kind"], "note", row["id"])
+                self.assertTrue(
+                    row["text"].startswith("not sized ("), row["id"]
+                )
+
+    def test_formulas_parse(self):
+        sens_values = {
+            "noi": D("1e6"), "ds": D("700000"), "dscr": D("1.4"),
+            "balance": D("1e7"), "valuation": D("1.5e7"),
+            "cap_rate": D(1) / D(15), "rate": D("0.05"),
+        }
+        sens_base = [
+            rows.derived(PREFIX + "_" + name, value, [], name)
+            for name, value in sens_values.items()
+        ]
+        sens_base.append(
+            rows.note(PREFIX + "_annualization", "annual (test)", [])
+        )
+        sens_rows = cre_sensitivity.sensitivity(PREFIX, sens_base, POLICY)
+
+        for result in (self.call(), sens_rows):
+            source = (sens_base if result is sens_rows else base_rows()) + result
+            values = {
+                row["id"]: D(str(row["value"]))
+                for row in source if row.get("value") is not None
+            }
+            parsed = 0
+            for row in result:
+                if row["kind"] != "derived":
+                    continue
+                tree = ast.parse(row["formula"], mode="eval")
+                actual = cite._eval_node(tree, values)
+                expected = D(str(row["value"]))
+                tolerance = max(D("1e-9"), abs(expected) * D("1e-9"))
+                self.assertLessEqual(
+                    abs(actual - expected), tolerance, row["id"]
+                )
+                parsed += 1
+            self.assertGreater(parsed, 0)
 
     def test_binding_tie_order(self):
         binding = cre_structures.binding_constraint

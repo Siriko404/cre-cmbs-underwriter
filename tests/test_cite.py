@@ -117,6 +117,74 @@ class AnnexColumnTests(unittest.TestCase):
                          (False, "column not valid"))
 
 
+class PinCheckTests(unittest.TestCase):
+    def setUp(self):
+        tmp = TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.run_dir = make_run_dir(tmp.name)
+
+    def test_annex_column_via_passage(self):
+        lines = [
+            "LOAN #6 Summary",
+            "Loan 6 is an office property",
+            "6 | Office | 2026-01-01",
+            "6 | 2026-01-01 | NAP",
+        ]
+        (self.run_dir / FILE).write_text("\n".join(lines) + "\n", encoding="utf-8")
+        passages = "\n".join([
+            "## P1 (file: {0}, lines 1-2)".format(FILE),
+            "1: LOAN #6 Summary",
+            "2: Loan 6 is an office property",
+            "## P2 (file: {0}, lines 3-4)".format(FILE),
+            "3: # | Phase I Report Date | Phase II Report Date",
+            "4: 6 | 2026-01-01 | NAP",
+            "",
+        ])
+        (self.run_dir / "passages.md").write_text(passages, encoding="utf-8")
+        row = text_row(
+            "L6_phase1", 4, "6 | 2026-01-01 | NAP",
+            column="Phase I Report Date",
+        )
+        row["passage_id"] = "P2"
+        self.assertEqual(cite.check_text(row, self.run_dir), (True, ""))
+        bad = dict(row, column="Bogus Report Date")
+        self.assertEqual(cite.check_text(bad, self.run_dir),
+                         (False, "column not valid"))
+
+    def test_xml_non_numeric_raw_text(self):
+        path = self.run_dir / "sources" / "loan.xml"
+        path.write_text(
+            '<?xml version="1.0"?><root><assets><assetNumber>6</assetNumber>'
+            '<property><propertyStatusCode>NAP</propertyStatusCode>'
+            '</property></assets></root>',
+            encoding="utf-8",
+        )
+        row = {
+            "id": "L6_P0_status", "kind": "xml", "file": "sources/loan.xml",
+            "asset_number": "6", "level": "property", "property_index": 0,
+            "element": "propertyStatusCode", "raw_text": "NAP",
+            "value": None, "scale": 1,
+        }
+        self.assertEqual(cite.check_xml(row, self.run_dir), (True, ""))
+
+    def test_xml_namespaced(self):
+        path = self.run_dir / "sources" / "loan.xml"
+        path.write_text(
+            '<?xml version="1.0"?>'
+            '<document xmlns="http://www.sec.gov/edgar/document/absee/cmbs/assetdata">'
+            '<asset><assetNumber>6</assetNumber><loanNumber>1200000</loanNumber>'
+            '</asset></document>',
+            encoding="utf-8",
+        )
+        row = {
+            "id": "L6_loanNumber", "kind": "xml", "file": "sources/loan.xml",
+            "asset_number": "6", "level": "loan",
+            "element": "loanNumber", "raw_text": "1200000",
+            "value": Decimal("1200000"), "scale": 1,
+        }
+        self.assertEqual(cite.check_xml(row, self.run_dir), (True, ""))
+
+
 class CheckRowsTests(unittest.TestCase):
     def setUp(self):
         tmp = TemporaryDirectory()

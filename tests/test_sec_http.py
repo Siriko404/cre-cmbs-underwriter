@@ -5,8 +5,17 @@ import socketserver
 import threading
 import time
 import unittest
+import urllib.error
 
 from crecredit import contact, errors, sec_http
+
+
+class _FakeResponse:
+    def read(self):
+        return b"ok"
+
+    def close(self):
+        pass
 
 
 class _ThreadingServer(socketserver.ThreadingTCPServer):
@@ -72,31 +81,85 @@ class SecHttpTests(unittest.TestCase):
             srv.close()
 
     def test_spacing_at_least_half_second(self):
-        srv = _LocalServer()
-        try:
-            client = sec_http.Client(
-                "Canary User <canary@example.org>",
-                allowed_hosts={"127.0.0.1"},
-                sec_hosts={"127.0.0.1"},
-            )
-            for _ in range(10):
-                client.get(srv.url)
-            times = srv.httpd.times
-            diffs = [b - a for a, b in zip(times, times[1:])]
-            self.assertTrue(diffs, "no requests recorded")
-            self.assertGreaterEqual(min(diffs), 0.5 - 0.01)
-            from tests.evidence import write_evidence
+        moment = [0.0]
+        sends = []
 
-            write_evidence(
-                "dat03_sec_http",
-                {
-                    "header_ok": 10,
-                    "min_spacing_s": float(min(diffs)),
-                    "retries_before_exit": 3,
-                },
+        def clock():
+            return moment[0]
+
+        def fake_sleep(delay):
+            moment[0] += delay
+
+        def opener(req, timeout=None):
+            sends.append(clock())
+            return _FakeResponse()
+
+        client = sec_http.Client(
+            "Canary User <canary@example.org>",
+            min_interval=0.5,
+            clock=clock,
+            sleep=fake_sleep,
+            opener=opener,
+        )
+        for _ in range(10):
+            client.get("https://data.sec.gov/x")
+        diffs = [b - a for a, b in zip(sends, sends[1:])]
+        self.assertTrue(diffs, "no requests recorded")
+        self.assertGreaterEqual(min(diffs), 0.5)
+        from tests.evidence import write_evidence
+
+        write_evidence(
+            "dat03_sec_http",
+            {
+                "header_ok": 10,
+                "min_spacing_s": float(min(diffs)),
+                "retries_before_exit": 3,
+            },
+        )
+
+    def test_network_errors_retried(self):
+        calls = []
+
+        def opener(req, timeout=None):
+            calls.append(1)
+            raise urllib.error.URLError("dns failure")
+
+        client = sec_http.Client("x", sleep=lambda delay: None, opener=opener)
+        with self.assertRaises(errors.StepFailed) as ctx:
+            client.get("https://data.sec.gov/x")
+        self.assertEqual(len(calls), 4)
+        self.assertEqual(ctx.exception.step, "fetch")
+        self.assertEqual(
+            ctx.exception.reason,
+            "network error from data.sec.gov after 3 retries: URLError",
+        )
+
+    def test_403_not_retried(self):
+        calls = []
+
+        def opener(req, timeout=None):
+            calls.append(1)
+            raise urllib.error.HTTPError(
+                req.full_url, 403, "Forbidden", {}, None
             )
-        finally:
-            srv.close()
+
+        client = sec_http.Client("x", sleep=lambda delay: None, opener=opener)
+        with self.assertRaises(errors.StepFailed) as ctx:
+            client.get("https://data.sec.gov/x")
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(ctx.exception.step, "fetch")
+        self.assertEqual(ctx.exception.reason, "HTTP 403 from data.sec.gov")
+
+    def test_timeout_30(self):
+        seen = []
+
+        def opener(req, timeout=None):
+            seen.append(timeout)
+            return _FakeResponse()
+
+        client = sec_http.Client("x", opener=opener)
+        client.get("https://data.sec.gov/x")
+        self.assertEqual(seen, [30])
 
     def test_429_retried_three_times_then_fails(self):
         srv = _LocalServer(status=429)

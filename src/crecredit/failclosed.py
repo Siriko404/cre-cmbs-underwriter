@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import sys
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Callable
@@ -34,10 +35,10 @@ def main_wrapper(step: str, func: Callable[[], None], run_dir: Path) -> int:
         return 2
     except StepFailed as exc:
         fail(run_dir, exc.step, exc.reason)
-        print("FAILED: " + exc.reason)
+        print("FAILED: " + exc.reason, file=sys.stderr)
         return 1
     except Exception as exc:
         fail(run_dir, step, str(exc))
-        print("FAILED: " + str(exc))
+        print("FAILED: " + str(exc), file=sys.stderr)
         return 1
     return 0

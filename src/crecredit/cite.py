@@ -16,6 +16,7 @@ from decimal import Decimal, DecimalException
 from pathlib import Path
 
 from . import rows
+from .mathx import constant
 
 _ID = re.compile(r"[A-Za-z0-9_]+")
 _TAG = re.compile(r"<[^>]*>")
@@ -456,6 +457,59 @@ def check_cell(row, run_dir) -> tuple[bool, str]:
     return True, ""
 
 
+_ANNEX_HEADER_FIRST = frozenset({"#", "loan no.", "loan #"})
+_PASSAGE_LINE = re.compile(r"^\s*(\d+):\s*(.*)$")
+
+
+def _passage_rows(run_dir, passage_id):
+    try:
+        path = case_path(run_dir, "passages.md")
+    except ValueError:
+        return None
+    if not path.is_file():
+        return None
+    lines = path.read_text(encoding="utf-8").splitlines()
+    start = None
+    for index, line in enumerate(lines):
+        if re.match(r"^##\s+" + re.escape(passage_id) + r"\b", line):
+            start = index + 1
+            break
+    if start is None:
+        return None
+    result = []
+    for line in lines[start:]:
+        if line.startswith("## "):
+            break
+        match = _PASSAGE_LINE.match(line)
+        if match is not None:
+            result.append((int(match.group(1)), match.group(2)))
+    return result
+
+
+def _check_passage_column(passage, quote, column, printed):
+    header_cells = None
+    for _, text in passage:
+        if " | " not in text:
+            continue
+        cells = [cell.strip() for cell in text.split(" | ")]
+        if cells and cells[0].strip(" :").lower() in _ANNEX_HEADER_FIRST:
+            header_cells = cells
+            break
+    if header_cells is None or column not in header_cells:
+        return False, "column not valid"
+    index = header_cells.index(column)
+    for _, text in passage:
+        if norm(text) != norm(quote) or " | " not in text:
+            continue
+        cells = [cell.strip() for cell in text.split(" | ")]
+        if index >= len(cells) or not cells[index]:
+            return False, "column not valid"
+        if isinstance(printed, str) and printed.strip() not in cells[index]:
+            return False, "column not valid"
+        return True, ""
+    return False, "column not valid"
+
+
 def check_text(row, run_dir) -> tuple[bool, str]:
     file = row.get("file")
     if not isinstance(file, str):
@@ -484,11 +538,19 @@ def check_text(row, run_dir) -> tuple[bool, str]:
         return False, "quote not on stated line"
     column = row.get("column")
     if column is not None:
-        if (
-            not isinstance(column, str)
-            or not column.strip()
-            or column not in raw
-        ):
+        if not isinstance(column, str) or not column.strip():
+            return False, "column not valid"
+        passage_id = row.get("passage_id")
+        if isinstance(passage_id, str) and passage_id:
+            passage = _passage_rows(run_dir, passage_id)
+            if not passage:
+                return False, "column not valid"
+            verdict = _check_passage_column(
+                passage, quote, column, row.get("printed")
+            )
+            if not verdict[0]:
+                return verdict
+        elif column not in raw:
             return False, "column not valid"
     value = row.get("value")
     printed = row.get("printed")
@@ -551,11 +613,17 @@ def _eval_node(node, values):
     if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
         return -_eval_node(node.operand, values)
     if isinstance(node, ast.Call):
-        if not isinstance(node.func, ast.Name) or node.func.id not in ("min", "max"):
+        if not isinstance(node.func, ast.Name) or node.func.id not in (
+            "min", "max", "constant"
+        ):
             raise ValueError("function not allowed")
         if node.keywords or not node.args:
             raise ValueError("function invalid")
         args = [_eval_node(arg, values) for arg in node.args]
+        if node.func.id == "constant":
+            if len(args) != 2:
+                raise ValueError("function invalid")
+            return constant(args[0], args[1])
         return min(args) if node.func.id == "min" else max(args)
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Pow):
         return _power(_eval_node(node.left, values), _eval_node(node.right, values))

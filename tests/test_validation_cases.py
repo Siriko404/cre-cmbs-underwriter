@@ -142,21 +142,131 @@ class ValidationCases(unittest.TestCase):
             )
 
     def test_cmhc_applies(self):
-        cities = {"r0": "x", "cities": ["Toronto", {"name": "Vancouver"}]}
+        covered = {"Toronto", "Ottawa"}
         ca_multi = {"country": "Canada", "property_type": "multifamily", "city": "Toronto"}
         ca_office = {"country": "Canada", "property_type": "office", "city": "Toronto"}
         us_multi = {"country": "US", "property_type": "multifamily", "city": "Toronto"}
-        self.assertTrue(property_mode.cmhc_applies(ca_multi, cities))
-        self.assertFalse(property_mode.cmhc_applies(ca_office, cities))
-        self.assertFalse(property_mode.cmhc_applies(us_multi, cities))
+        self.assertTrue(property_mode.cmhc_applies(ca_multi, covered))
+        self.assertFalse(property_mode.cmhc_applies(ca_office, covered))
+        self.assertFalse(property_mode.cmhc_applies(us_multi, covered))
+
+
+class AddedPinsTests(unittest.TestCase):
+    def _base(self):
+        return json.loads(BASE_OK.read_text(encoding="utf-8"))
+
+    def test_cmhc_applies_covered_set(self):
+        covered = {"Toronto", "Ottawa"}
+        for country in ("CA", "ca", "Canada", "canada"):
+            with self.subTest(country=country):
+                answers = {
+                    "country": country,
+                    "property_type": "multifamily",
+                    "city": "ottawa",
+                }
+                self.assertTrue(property_mode.cmhc_applies(answers, covered))
+        self.assertFalse(property_mode.cmhc_applies({
+            "country": "Canada", "property_type": "multifamily",
+            "city": "Montreal",
+        }, covered))
+        self.assertFalse(property_mode.cmhc_applies({
+            "country": "Canada", "property_type": "office", "city": "Ottawa",
+        }, covered))
+
+    def test_added_messages(self):
+        answers = self._base()
+        long_name = "n" * 121
+        answers["property_name"] = long_name
+        errors, _ = property_mode.validate(answers, AS_OF)
+        self.assertIn(
+            "Invalid answer: property_name = {0} (allowed: <= 120 characters).".format(long_name),
+            errors,
+        )
+
+        answers = self._base()
+        long_city = "c" * 81
+        answers["city"] = long_city
+        errors, _ = property_mode.validate(answers, AS_OF)
+        self.assertIn(
+            "Invalid answer: city = {0} (allowed: <= 80 characters).".format(long_city),
+            errors,
+        )
+
+        answers = self._base()
+        answers["property_type"] = "castle"
+        errors, _ = property_mode.validate(answers, AS_OF)
+        self.assertEqual(errors, [
+            "Invalid answer: property_type = castle (allowed: "
+            "office, retail, industrial, multifamily, hotel, "
+            "self storage, mixed use, other).",
+        ])
+
+        answers = self._base()
+        answers["currency"] = "EURO"
+        errors, _ = property_mode.validate(answers, AS_OF)
+        self.assertEqual(errors, [
+            "Invalid answer: currency = EURO (allowed: 3-letter ISO 4217 code).",
+        ])
+
+        answers = self._base()
+        answers.pop("size_unit")
+        errors, _ = property_mode.validate(answers, AS_OF)
+        self.assertIn("Missing required answer: size_unit.", errors)
+
+    def test_echo_table_format(self):
+        answers = self._base()
+        lines = property_mode.echo_table(answers).splitlines()
+        self.assertEqual(len(lines), len(property_mode.KEYS))
+        for key, line in zip(property_mode.KEYS, lines):
+            self.assertEqual(line, "{0}: {1}".format(key, answers[key]))
+        partial = property_mode.echo_table({"city": "Ottawa"}).splitlines()
+        self.assertEqual(partial[0], "property_name: (not provided)")
+        self.assertEqual(partial[1], "city: Ottawa")
+
+    def test_data_row_units(self):
+        by_id = {
+            row["id"]: row
+            for row in property_mode.data_rows(self._base(), AS_OF_STR)
+        }
+        for key in ("annual_gross_rent", "annual_other_income",
+                    "annual_operating_expenses", "value", "loan_amount"):
+            self.assertEqual(by_id["prop_" + key]["unit"], "CAD", key)
+        self.assertEqual(by_id["prop_occupancy"]["unit"], "ratio")
+        self.assertEqual(by_id["prop_rate"]["unit"], "ratio")
+        self.assertEqual(by_id["prop_amortization_years"]["unit"], "years")
+        self.assertEqual(by_id["prop_size"]["unit"], "units")
+
+    def test_base_formulas(self):
+        by_id = {r["id"]: r for r in property_mode.base_rows(self._base())}
+        self.assertEqual(
+            by_id["prop_annual_revenue"]["formula"],
+            "prop_annual_gross_rent + prop_annual_other_income",
+        )
+        self.assertEqual(
+            by_id["prop_noi"]["formula"],
+            "prop_annual_revenue - prop_annual_operating_expenses",
+        )
+        self.assertEqual(
+            by_id["prop_ds"]["formula"],
+            "prop_loan_amount * constant(prop_rate, prop_amortization_years)",
+        )
+        self.assertEqual(by_id["prop_balance"]["formula"], "prop_loan_amount")
+        self.assertEqual(by_id["prop_valuation"]["formula"], "prop_value")
+
+        io = self._base()
+        io["interest_only"] = True
+        io_rows = {r["id"]: r for r in property_mode.base_rows(io)}
+        self.assertEqual(
+            io_rows["prop_ds"]["formula"], "prop_loan_amount * prop_rate"
+        )
+
+    def test_no_evidence_written(self):
+        source = Path(__file__).read_text(encoding="utf-8")
+        writer = "write" + "_evidence"
+        evidence_file = "int02" + "_validation.json"
+        self.assertNotIn(writer, source)
+        self.assertNotIn(evidence_file, source)
 
 
 if __name__ == "__main__":
-    try:
-        from tests.evidence import write_evidence
-    except Exception:
-        import sys
-        sys.path.insert(0, str(ROOT))
-        from tests.evidence import write_evidence
-    write_evidence("int02_validation", {"caught": 10, "total": 10, "silent_fills": 0})
     unittest.main()

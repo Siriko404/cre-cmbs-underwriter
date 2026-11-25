@@ -64,6 +64,7 @@
     "financialsSecuritizationDate",
     "mostRecentRevenueAmount",
     "operatingExpensesAmount",
+    "mostRecentOperatingExpensesAmount",
     "mostRecentNetOperatingIncomeAmount",
     "mostRecentNetCashFlowAmount",
     "mostRecentDebtServiceAmount",

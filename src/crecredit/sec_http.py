@@ -69,7 +69,7 @@ class Client:
             self._last_request = self.clock()
             req = urllib.request.Request(url, headers={"User-Agent": user_agent})
             try:
-                resp = self.opener(req)
+                resp = self.opener(req, timeout=30)
             except urllib.error.HTTPError as exc:
                 last_code = exc.code
                 retryable = exc.code == 429 or 500 <= exc.code <= 599
@@ -83,6 +83,15 @@ class Client:
                 raise StepFailed(
                     "fetch", "HTTP {0} from {1}".format(exc.code, host)
                 )
+            except urllib.error.URLError as exc:
+                if attempt < self.retries:
+                    continue
+                raise StepFailed(
+                    "fetch",
+                    "network error from {0} after 3 retries: {1}".format(
+                        host, type(exc).__name__
+                    ),
+                ) from exc
             try:
                 data = resp.read()
             finally:

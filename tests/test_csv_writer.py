@@ -89,6 +89,24 @@ class CsvWriterTests(unittest.TestCase):
             self.assertEqual(cback[1]["inputs"], "L6_a;L6_b")
             self.assertEqual(cback[1]["value"], "2")
 
+    def test_write_calcs_note_row(self):
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp) / "calcs.csv"
+            csv_writer.write_calcs(path, [
+                rows.note(
+                    "L6_annualization", "not computed (financial period missing)",
+                    ["L6_start", "L6_end"], policy_line="F4",
+                ),
+            ])
+            back = csv_writer.read_calcs(path)
+            self.assertEqual(back[0]["formula"], "")
+            self.assertEqual(back[0]["inputs"], "L6_start;L6_end")
+            self.assertEqual(back[0]["value"], "")
+            self.assertEqual(
+                back[0]["note"], "not computed (financial period missing)"
+            )
+            self.assertEqual(back[0]["policy_line"], "F4")
+
     def test_columns(self):
         self.assertEqual(
             csv_writer.DATA_COLUMNS,
