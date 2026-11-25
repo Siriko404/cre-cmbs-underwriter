@@ -215,6 +215,7 @@ class LoanOfflineTests(unittest.TestCase):
             man = manifest()
             self.assertEqual(man["fetched_utc"], "2026-11-20T12:00:00Z")
             self.assertEqual(man["prospectus"], "run/sources/prospectus/prospectus.html")
+            self.assertEqual(man["prospectus_filing_date"], "2026-10-20")
             self.assertEqual(man["duplicates"], [])
             self.assertEqual(man["fallbacks"], [])
             paths_seen = [entry["path"] for entry in man["files"]]
@@ -331,6 +332,7 @@ class LoanOfflineTests(unittest.TestCase):
             )
             man = manifest()
             self.assertIsNone(man["prospectus"])
+            self.assertIsNone(man["prospectus_filing_date"])
             self.assertIn("no_prospectus", man["fallbacks"])
             self.assertEqual(passages(), "no prospectus found\n")
             self.assertFalse((paths.run_dir() / "sources" / "prospectus").exists())
@@ -366,6 +368,7 @@ class LoanOfflineTests(unittest.TestCase):
             self.assertEqual(
                 man["prospectus"], "run/sources/prospectus/prospectus.html"
             )
+            self.assertEqual(man["prospectus_filing_date"], "2026-10-21")
             html = paths.run_dir() / "sources" / "prospectus" / "prospectus.html"
             self.assertIn(b"SERIES PROSPECTUS", html.read_bytes())
             self.assertIn(
@@ -437,6 +440,7 @@ class WatchTests(unittest.TestCase):
             self.assertEqual(req["months"], 2)
             self.assertEqual(req["asset"], None)
             self.assertFalse((paths.run_dir() / "passages.md").exists())
+            self.assertIsNone(manifest()["prospectus_filing_date"])
             files = [entry["path"] for entry in manifest()["files"]]
             self.assertIn("run/sources/abs/" + ACC3 + ".xml", files)
             self.assertIn("run/sources/abs/" + ACC2 + ".xml", files)
@@ -565,6 +569,7 @@ class MarketTests(unittest.TestCase):
             self.assertTrue(files[0].startswith("run/sources/cmhc/"))
             self.assertTrue((Path(tmp) / files[0]).is_file())
             self.assertIsNone(manifest()["prospectus"])
+            self.assertIsNone(manifest()["prospectus_filing_date"])
 
 
 class FailureTests(unittest.TestCase):

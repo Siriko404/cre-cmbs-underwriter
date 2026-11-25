@@ -9,6 +9,7 @@
         {"accession": "0009999999-26-000001", "filing_date": "2026-08-13", "file": "trusts/9999999/0009999999-26-000001.xml"}
       ],
       "prospectus": "trusts/9999999/mini_424b2.html",
+      "prospectus_filing_date": "2026-10-20",
       "rows": {"6": "trusts/9999999/rows_L6.json"}
     }
   },

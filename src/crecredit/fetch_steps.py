@@ -352,6 +352,7 @@ def _new_manifest(now):
         "duplicates": [],
         "fallbacks": [],
         "prospectus": None,
+        "prospectus_filing_date": None,
     }
 
 
@@ -511,10 +512,10 @@ def _select_424b2(client, cik, name, submissions, as_of, latest_accession):
     if not candidates:
         return None
     best = max(candidates, key=lambda candidate: (candidate[0], candidate[1]))
-    return best[2], best[1], best[3]
+    return best[2], best[1], best[3], best[0]
 
 
-def _write_prospectus(manifest, html, asset, url):
+def _write_prospectus(manifest, html, asset, url, filing_date):
     _add_file(manifest, "run/sources/prospectus/prospectus.html", url, html)
     lines = prospectus.flatten(html)
     _write_text(
@@ -522,6 +523,10 @@ def _write_prospectus(manifest, html, asset, url):
         "".join(line + "\n" for line in lines),
     )
     manifest["prospectus"] = "run/sources/prospectus/prospectus.html"
+    manifest["prospectus_filing_date"] = (
+        filing_date.isoformat() if hasattr(filing_date, "isoformat")
+        else str(filing_date) if filing_date is not None else None
+    )
     return prospectus.cut(lines, asset, file="sources/prospectus/lines.txt")
 
 
@@ -569,7 +574,8 @@ def loan_mode(args, manifest, client, cache, offline, as_of, resolved):
         source = entry.get("prospectus")
         if source:
             text = _write_prospectus(
-                manifest, _cached_bytes(cache, source), args.asset, "cache:" + source
+                manifest, _cached_bytes(cache, source), args.asset, "cache:" + source,
+                entry.get("prospectus_filing_date"),
             )
         else:
             manifest["fallbacks"].append(FALLBACK_NO_PROSPECTUS)
@@ -584,13 +590,13 @@ def loan_mode(args, manifest, client, cache, offline, as_of, resolved):
             manifest["fallbacks"].append(FALLBACK_NO_PROSPECTUS)
             text = "no prospectus found\n"
         else:
-            owner, accession, index = chosen
+            owner, accession, index, filed = chosen
             if index is None:
                 index = _as_json(client.get(_index_url(owner, accession)))
             document = _primary_document(index)
             url = _doc_url(owner, accession, document)
             text = _write_prospectus(
-                manifest, _as_bytes(client.get(url)), args.asset, url
+                manifest, _as_bytes(client.get(url)), args.asset, url, filed
             )
     _write_text("run/passages.md", text)
 
