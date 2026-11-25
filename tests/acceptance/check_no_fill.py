@@ -48,14 +48,16 @@ def main(argv=None):
         )
         total_unanswered += len(unanswered)
         all_violations.extend(check(rows, unanswered))
+    runs = len(args.pairs) // 2
     payload = {
         "case": "int03",
-        "runs": len(args.pairs) // 2,
+        "runs": runs,
+        "expected_runs": 10,
         "unanswered": total_unanswered,
         "violation_count": len(all_violations),
         "fields": [item.split("key ", 1)[-1].split(" ", 1)[0]
                    for item in all_violations],
-        "pass": not all_violations,
+        "pass": runs == 10 and not all_violations,
     }
     write_evidence("int03_no_ai_fill", payload)
     return 0

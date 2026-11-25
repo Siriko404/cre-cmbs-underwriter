@@ -104,9 +104,36 @@ def _prefix(asset):
     if isinstance(asset, dict):
         asset = asset.get("asset_number", asset.get("asset", ""))
     text = str(asset).strip()
-    if text.upper().startswith("L") and text[1:].isdigit():
-        return text
+    match = re.search(r"L\d+$", text, flags=re.IGNORECASE)
+    if match:
+        return match.group(0).upper()
+    if text.isdigit():
+        return "L" + text
     return "L" + text
+
+
+def _asset_number(asset):
+    prefix = _prefix(asset)
+    return prefix.lstrip("Ll")
+
+
+def _normal_number(text):
+    value = str(text or "").strip().lstrip("Ll")
+    return str(int(value)) if value.isdigit() else value
+
+
+def _asset_roots(root, wanted):
+    parents = {child: parent for parent in root.iter() for child in parent}
+    selected = []
+    for node in root.iter():
+        if _local(node.tag) != "assetNumber":
+            continue
+        if _normal_number(node.text) != wanted:
+            continue
+        parent = parents.get(node, root)
+        if parent not in selected:
+            selected.append(parent)
+    return selected
 
 
 def _policy():
@@ -130,14 +157,43 @@ def _bp_tag(label, value):
     return "{0}_p{1}".format(label, int(abs(Decimal(str(value)))))
 
 
+_MEASURES = (
+    "noi", "ds", "dscr", "ltv", "debt_yield", "cap_rate",
+    "breakeven_occupancy", "noi_vs_uw", "dscr_uw", "occupancy_uw",
+)
+_STRUCTURES = ("S1", "S2")
+_STRUCTURE_FIELDS = (
+    "amount_dscr", "amount_ltv", "amount_dy", "amount", "dscr_at_amount",
+)
+
+
+def _pinned_ids(prefix):
+    sens = _policy()["sensitivity"]
+    tags = (
+        [_noi_tag(value) for value in sens["noi"]]
+        + [_bp_tag("cap", value) for value in sens["cap_rate_bp"]]
+        + [_bp_tag("rate", value) for value in sens["rate_bp"]]
+    )
+    ids = {prefix + "_" + name for name in _MEASURES}
+    for tag in tags:
+        ids.add(prefix + "_sens_" + tag + "_dscr")
+        ids.add(prefix + "_sens_" + tag + "_ltv")
+    for structure in _STRUCTURES:
+        for field in _STRUCTURE_FIELDS:
+            ids.add(prefix + "_" + structure + "_" + field)
+    return ids
+
+
 def recompute(xml_paths, quotes, asset):
     """Recompute the pinned figures from raw XML, quotes and policy."""
     prefix = _prefix(asset)
+    wanted = _asset_number(asset)
     found = {key: [] for key in _ELEMENTS}
     for path in xml_paths or []:
         root = ET.parse(str(path)).getroot()
-        for key, element in _ELEMENTS.items():
-            found[key].extend(_values(root, element))
+        for asset_root in _asset_roots(root, wanted):
+            for key, element in _ELEMENTS.items():
+                found[key].extend(_values(asset_root, element))
 
     result = {}
     balance_values = found["balance"]
@@ -254,6 +310,10 @@ def recompute(xml_paths, quotes, asset):
                 )
 
     for quote_id, quote in _quote_map(quotes).items():
+        if quote_id in result:
+            continue
+        if isinstance(quote, dict) and quote.get("kind") in ("derived", "note"):
+            continue
         value = _quote_value(quote)
         if value is not None:
             result[quote_id] = value
@@ -265,7 +325,7 @@ def _tolerance(row_id, value):
     shock_ratio = suffix.startswith("sens_") and suffix.endswith(
         ("_dscr", "_ltv")
     )
-    if suffix in _RATIO_SUFFIXES or shock_ratio:
+    if suffix in _RATIO_SUFFIXES or shock_ratio or suffix.endswith("_dscr_at_amount"):
         return _RATIO_ABS
     return max(_MONEY_MIN, _MONEY_REL * abs(value))
 
@@ -287,6 +347,15 @@ def compare(recomputed, calcs_rows):
     """Return a diff line for every figure outside its tolerance."""
     calcs = _values_of(calcs_rows)
     diffs = []
+    prefix = next((key[:-4] for key in recomputed if key.endswith("_noi")), None)
+    if prefix is None:
+        diffs.append("coverage: no recomputed ids for a loan prefix")
+    else:
+        for pinned in sorted(_pinned_ids(prefix)):
+            if pinned not in recomputed or pinned not in calcs:
+                diffs.append(
+                    pinned + ": not compared (missing from recompute or calcs)"
+                )
     for row_id in sorted(recomputed):
         if row_id not in calcs:
             continue
@@ -325,12 +394,15 @@ def main(argv=None):
     recomputed = recompute(paths, spec.get("quotes", {}), spec.get("asset", ""))
     calcs = spec.get("calcs_rows", [])
     diffs = compare(recomputed, calcs)
+    required = _pinned_ids(_prefix(spec.get("asset", "")))
+    checked = len(set(recomputed) & set(_values_of(calcs)) & required)
     payload = {
         "case": "num01",
-        "checked": len(set(recomputed) & set(_values_of(calcs))),
+        "checked": checked,
+        "required": len(required),
         "diff_count": len(diffs),
         "fields": [item.split(":", 1)[0] for item in diffs],
-        "pass": not diffs,
+        "pass": not diffs and checked == len(required),
     }
     write_evidence("num01_independent_recompute", payload)
     return 0

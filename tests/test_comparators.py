@@ -602,6 +602,12 @@ class CliEvidenceTests(unittest.TestCase):
             transcript = {"case": "offline_property", "unanswered": []}
             trans_p = self._write_json(tmp, "transcript.json", transcript)
             rows_p = self._write_json(tmp, "rows.json", {})
+            check_pairs = []
+            for index in range(10):
+                check_pairs.append(self._write_json(
+                    tmp, "nf_rows{0}.json".format(index), {}))
+                check_pairs.append(self._write_json(
+                    tmp, "nf_trans{0}.json".format(index), transcript))
             passages, truth = fetch_truth_and_passages()
             passages_p = Path(tmp) / "passages.md"
             passages_p.write_text(passages, encoding="utf-8")
@@ -609,12 +615,22 @@ class CliEvidenceTests(unittest.TestCase):
 
             abs_dir = Path(tmp) / "run" / "sources" / "abs"
             abs_dir.mkdir(parents=True)
-            (abs_dir / "loan.xml").write_text(XML, encoding="utf-8")
+            xml_path = abs_dir / "loan.xml"
+            xml_path.write_text(XML, encoding="utf-8")
+            num_quotes = [
+                {"id": "L6_appraised_value", "printed": "10,500,000"}
+            ]
+            num_recomputed = num01_recompute.recompute(
+                [str(xml_path)], num_quotes, "L6"
+            )
             num_p = self._write_json(tmp, "num.json", {
                 "run_dir": str(Path(tmp) / "run"),
-                "quotes": [{"id": "L6_appraised_value", "printed": "10,500,000"}],
+                "quotes": num_quotes,
                 "asset": "L6",
-                "calcs_rows": [],
+                "calcs_rows": [
+                    {"id": key, "value": float(value)}
+                    for key, value in num_recomputed.items()
+                ],
             })
             ai03_transcript = self._write_json(tmp, "ai03_transcript.json", {
                 "tool_calls": [{"command": "python3 /s/tools/fetch.py"}],
@@ -659,7 +675,7 @@ class CliEvidenceTests(unittest.TestCase):
             argsets = {
                 "compare_read": [kept_p, read_p],
                 "compare_runs": runs,
-                "check_no_fill": [rows_p, trans_p],
+                "check_no_fill": check_pairs,
                 "fetch01_spans": [str(passages_p), truth_p],
                 "num01_recompute": [num_p],
                 "ai03_live": [ai03_transcript, ai03_fixtures],
@@ -709,6 +725,130 @@ class CliEvidenceTests(unittest.TestCase):
                 (ev / "ai04_model_parity.json").read_text(encoding="utf-8")
             )
             self.assertFalse(payload["pass"])
+
+
+class Fix1Tests(unittest.TestCase):
+    def _xml(self, asset, noi):
+        return XML.replace("<assetNumber>6</assetNumber>",
+                           "<assetNumber>{0}</assetNumber>".format(asset)) \
+                  .replace("<mostRecentNetOperatingIncomeAmount>1000000",
+                           "<mostRecentNetOperatingIncomeAmount>{0}".format(noi))
+
+    def _full(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "loan.xml"
+            path.write_text(self._xml(6, "1000000"), encoding="utf-8")
+            return num01_recompute.recompute([str(path)], [], "L6")
+
+    def test_finding1_int03_requires_exactly_ten_runs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            ev = Path(tmp) / "evidence"
+            ev.mkdir()
+            pairs = []
+            for index in range(10):
+                pairs.append(self._cli_write_json(
+                    tmp, "rows{0}.json".format(index), {}))
+                pairs.append(self._cli_write_json(
+                    tmp, "trans{0}.json".format(index),
+                    {"case": "c", "unanswered": []}))
+            self.assertTrue(self._cli_pass("check_no_fill", pairs, ev))
+            self.assertFalse(self._cli_pass("check_no_fill", pairs[:2], ev))
+
+    def _cli_write_json(self, directory, name, payload):
+        path = Path(directory) / name
+        path.write_text(json.dumps(payload), encoding="utf-8")
+        return str(path)
+
+    def _cli_pass(self, module, args, evidence_dir):
+        env = dict(os.environ)
+        env["CRE_CREDIT_EVIDENCE_DIR"] = str(evidence_dir)
+        result = subprocess.run(
+            [sys.executable, "-m", "tests.acceptance." + module] + args,
+            cwd=str(Path(__file__).resolve().parents[1]),
+            env=env, capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        name = "int03_no_ai_fill" if module == "check_no_fill" else module
+        return json.loads(
+            (evidence_dir / (name + ".json")).read_text(encoding="utf-8")
+        )["pass"]
+
+    def test_finding2_quotes_do_not_overwrite_recomputed_values(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "loan.xml"
+            path.write_text(self._xml(6, "1000000"), encoding="utf-8")
+            quotes = [
+                {"id": "L6_noi", "kind": "derived", "value": 999999999},
+                {"id": "L6_appraised_value", "printed": "10,500,000"},
+            ]
+            recomputed = num01_recompute.recompute([str(path)], quotes, "L6")
+            self.assertEqual(recomputed["L6_noi"], Decimal("1000000"))
+
+    def test_finding2_tampered_derived_quote_noi_still_fails_compare(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "loan.xml"
+            path.write_text(self._xml(6, "1000000"), encoding="utf-8")
+            quotes = [
+                {"id": "L6_noi", "kind": "derived", "value": 1005000}
+            ]
+            recomputed = num01_recompute.recompute([str(path)], quotes, "L6")
+            calcs = [
+                {"id": key, "value": float(value)}
+                for key, value in recomputed.items()
+            ]
+            for row in calcs:
+                if row["id"] == "L6_noi":
+                    row["value"] = 1005000
+            diffs = num01_recompute.compare(recomputed, calcs)
+            self.assertTrue(any("L6_noi" in d for d in diffs))
+
+    def test_finding3_xml_filtered_to_requested_asset(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            six = Path(tmp) / "six.xml"
+            seven = Path(tmp) / "seven.xml"
+            six.write_text(self._xml(6, "1000000"), encoding="utf-8")
+            seven.write_text(self._xml(7, "2000000"), encoding="utf-8")
+            r6 = num01_recompute.recompute([str(six), str(seven)], [], "L6")
+            r7 = num01_recompute.recompute([str(six), str(seven)], [], "L7")
+            self.assertEqual(r6["L6_noi"], Decimal("1000000"))
+            self.assertEqual(r7["L7_noi"], Decimal("2000000"))
+
+    def test_finding3_wrong_asset_not_summed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            six = Path(tmp) / "six.xml"
+            seven = Path(tmp) / "seven.xml"
+            six.write_text(self._xml(6, "1000000"), encoding="utf-8")
+            seven.write_text(self._xml(7, "2000000"), encoding="utf-8")
+            r6 = num01_recompute.recompute([str(six), str(seven)], [], "L6")
+            self.assertNotEqual(r6["L6_noi"], Decimal("3000000"))
+
+    def test_finding4_dscr_at_amount_uses_ratio_tolerance(self):
+        self.assertEqual(
+            num01_recompute._tolerance(
+                "L6_S1_dscr_at_amount", Decimal("1.25")
+            ),
+            Decimal("1e-4"),
+        )
+        recomputed = self._full()
+        calcs = [
+            {"id": key, "value": float(value)}
+            for key, value in recomputed.items()
+        ]
+        for row in calcs:
+            if row["id"] == "L6_S1_dscr_at_amount":
+                row["value"] += 0.005
+        diffs = num01_recompute.compare(recomputed, calcs)
+        self.assertTrue(any("S1_dscr_at_amount" in d for d in diffs))
+
+    def test_finding5_zero_and_partial_coverage_fail(self):
+        recomputed = self._full()
+        calcs = [
+            {"id": key, "value": float(value)}
+            for key, value in recomputed.items()
+        ]
+        self.assertEqual(num01_recompute.compare(recomputed, calcs), [])
+        self.assertTrue(num01_recompute.compare(recomputed, []))
+        self.assertTrue(num01_recompute.compare(recomputed, calcs[:-1]))
 
 
 if __name__ == "__main__":
