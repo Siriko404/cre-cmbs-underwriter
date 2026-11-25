@@ -1,0 +1,20 @@
+{
+  "property_name": "Ottawa Industrial Case",
+  "city": "Ottawa",
+  "country": "Canada",
+  "property_type": "industrial",
+  "size": 250000,
+  "size_unit": "sqft",
+  "annual_gross_rent": 1750000,
+  "annual_other_income": 90000,
+  "annual_operating_expenses": 500000,
+  "occupancy": 0.93,
+  "value": 22000000,
+  "value_date": "2026-02-28",
+  "loan_amount": 11000000,
+  "rate": 0.052,
+  "amortization_years": 25,
+  "maturity_date": "2032-12-31",
+  "interest_only": false,
+  "currency": "CAD"
+}
