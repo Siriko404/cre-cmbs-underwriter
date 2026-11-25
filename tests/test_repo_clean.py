@@ -9,7 +9,7 @@ from unittest import mock
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from tests.evidence import write_evidence
+from tests.evidence import evidence_path, write_evidence
 from tests.helpers import repo_root
 
 
@@ -281,10 +281,7 @@ class RepoCleanTests(unittest.TestCase):
                 os.environ, {"CRE_PRIVATE_DENYLIST": str(deny)}
             ):
                 self.test_repo_is_clean()
-            target = (
-                Path(__file__).resolve().parents[1]
-                / "evidence" / (EVIDENCE_NAME + ".json")
-            )
+            target = evidence_path(EVIDENCE_NAME)
             self.assertEqual(json.loads(target.read_text(encoding="utf-8")), {
                 "tree_hits": 0,
                 "history_hits": 0,
