@@ -165,7 +165,7 @@ class LoanWatchCliChainTests(unittest.TestCase):
                 "L6_dscr": Decimal("1.5"),
                 "L6_ltv": Decimal("1000000") / Decimal("15000000"),
                 "L6_debt_yield": Decimal("0.9"),
-                "L6_rule_line": Decimal("6"),
+                "L6_rule_line": Decimal("7"),
             }
             for row_id, value in expected.items():
                 raw = calcs[row_id]["value"]

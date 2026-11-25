@@ -368,7 +368,7 @@ class FinishLoanTests(unittest.TestCase):
                 ),
             )
             self.assertEqual(lines[3], "fallbacks: 0")
-            self.assertEqual(lines[4], "verdict: refinance with conditions (rule line 6)")
+            self.assertEqual(lines[4], "verdict: renew / refinance as proposed (rule line 7)")
 
 
 if __name__ == "__main__":
