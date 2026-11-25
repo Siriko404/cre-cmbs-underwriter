@@ -199,14 +199,16 @@ def validate(answers, as_of):
         revenue = None
         revenue_known = False
         if _is_number(gross):
-            other_val = other if _is_number(other) else (0 if other is None else None)
             # Q5: other income null -> revenue not computed (no numeric revenue)
             if other is None:
                 revenue = None
                 revenue_known = False
-            else:
-                revenue = _to_decimal(gross) + _to_decimal(other_val)
+            elif _is_number(other):
+                revenue = _to_decimal(gross) + _to_decimal(other)
                 revenue_known = True
+            else:
+                revenue = None
+                revenue_known = False
         if revenue_known and _is_number(expenses):
             if _to_decimal(expenses) >= revenue:
                 warnings.append("Warning: annual_operating_expenses ({0}) >= annual_revenue ({1}); NOI is zero or negative.".format(
@@ -316,46 +318,46 @@ def base_rows(answers):
     # annual_debt_service
     ds = None
     if not _is_number(loan_amount):
-        result.append(rows.note("prop_annual_debt_service", "not computed (loan amount missing)", [], "", ""))
+        result.append(rows.note("prop_ds", "not computed (loan amount missing)", [], "", ""))
     elif io is True:
         if not _is_number(rate):
-            result.append(rows.note("prop_annual_debt_service", "not computed (rate missing)", [], "", ""))
+            result.append(rows.note("prop_ds", "not computed (rate missing)", [], "", ""))
         else:
             ds = _to_decimal(loan_amount) * _to_decimal(rate)
             result.append(rows.derived(
-                "prop_annual_debt_service", ds,
+                "prop_ds", ds,
                 ["prop_loan_amount", "prop_rate"], "prop_loan_amount * prop_rate", "", "",
             ))
     elif io is False:
         if amort is None:
-            result.append(rows.note("prop_annual_debt_service", "not computed (amortization missing)", [], "", ""))
+            result.append(rows.note("prop_ds", "not computed (amortization missing)", [], "", ""))
         elif not _is_number(rate):
-            result.append(rows.note("prop_annual_debt_service", "not computed (rate missing)", [], "", ""))
+            result.append(rows.note("prop_ds", "not computed (rate missing)", [], "", ""))
         else:
             from . import mathx
             const = mathx.constant(_to_decimal(rate), _to_decimal(amort))
             ds = _to_decimal(loan_amount) * const
             result.append(rows.derived(
-                "prop_annual_debt_service", ds,
+                "prop_ds", ds,
                 ["prop_loan_amount", "prop_rate", "prop_amortization_years"],
                 "prop_loan_amount * constant(prop_rate, prop_amortization_years)", "", "",
             ))
     else:
-        result.append(rows.note("prop_annual_debt_service", "not computed (interest_only missing)", [], "", ""))
+        result.append(rows.note("prop_ds", "not computed (interest_only missing)", [], "", ""))
 
     # dscr
     if noi is None:
         result.append(rows.note("prop_dscr", "not computed (NOI missing)", ["prop_noi"], "", ""))
     elif ds is None:
-        result.append(rows.note("prop_dscr", "not computed (debt service is zero or missing)", ["prop_noi", "prop_annual_debt_service"], "", ""))
+        result.append(rows.note("prop_dscr", "not computed (debt service is zero or missing)", ["prop_noi", "prop_ds"], "", ""))
     else:
         if ds == 0:
-            result.append(rows.note("prop_dscr", "not computed (debt service is zero or missing)", ["prop_noi", "prop_annual_debt_service"], "", ""))
+            result.append(rows.note("prop_dscr", "not computed (debt service is zero or missing)", ["prop_noi", "prop_ds"], "", ""))
         else:
             dscr = noi / ds
             result.append(rows.derived(
-                "prop_dscr", dscr, ["prop_noi", "prop_annual_debt_service"],
-                "prop_noi / prop_annual_debt_service", "", "",
+                "prop_dscr", dscr, ["prop_noi", "prop_ds"],
+                "prop_noi / prop_ds", "", "",
             ))
 
     # balance

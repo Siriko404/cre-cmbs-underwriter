@@ -70,8 +70,8 @@ class ValidationCases(unittest.TestCase):
         ])
         base = property_mode.base_rows(a)
         by_id = {r["id"]: r for r in base}
-        self.assertEqual(by_id["prop_annual_debt_service"]["kind"], "note")
-        self.assertEqual(by_id["prop_annual_debt_service"]["text"], "not computed (amortization missing)")
+        self.assertEqual(by_id["prop_ds"]["kind"], "note")
+        self.assertEqual(by_id["prop_ds"]["text"], "not computed (amortization missing)")
 
     def test_missing_city_currency(self):
         a = _load("missing_city_currency")
@@ -130,6 +130,16 @@ class ValidationCases(unittest.TestCase):
         errors, warnings = property_mode.validate(base, AS_OF)
         self.assertIn("Invalid answer: occupancy = 95% (expected number).", errors)
         self.assertIn("Invalid answer: value = 1,200,000 (expected number).", errors)
+
+    def test_malformed_other_income_no_crash(self):
+        base = json.loads(BASE_OK.read_text(encoding="utf-8"))
+        for bad in ("abc", []):
+            base["annual_other_income"] = bad
+            errors, warnings = property_mode.validate(base, AS_OF)
+            self.assertIn(
+                "Invalid answer: annual_other_income = {0} (expected number).".format(bad),
+                errors,
+            )
 
     def test_cmhc_applies(self):
         cities = {"r0": "x", "cities": ["Toronto", {"name": "Vancouver"}]}
