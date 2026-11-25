@@ -6,6 +6,7 @@ from decimal import Decimal
 
 from . import policy as policy_mod
 from . import rows
+from .cre_book import iter_rows, month_from_id
 
 DECLINE_FLAGS = (
     ("dscr_below_floor", 1),
@@ -34,7 +35,7 @@ DEFAULT_OUTCOMES = (
 
 def _row_map(source):
     result = {}
-    for row in rows.iter_rows(source):
+    for row in iter_rows(source):
         row_id = row.get("id")
         if isinstance(row_id, str):
             result[row_id] = row
@@ -44,7 +45,7 @@ def _row_map(source):
 def _latest_month(row_map):
     months = []
     for row_id in row_map:
-        month = rows.month_from_id(row_id)
+        month = month_from_id(row_id)
         if month is not None:
             months.append(month)
     return max(months) if months else None

@@ -23,6 +23,7 @@ FLAG_NAMES = (
 _POLICY_FLAG_KEYS = {"maturity_near": "maturity_near_months"}
 _NOT_APPLICABLE = "not applicable (property interview)"
 _NOT_REPORTED = "not reported"
+_MONTH_SUFFIX = re.compile(r"_M(\d{6})$")
 _LOCATOR_MONTH = re.compile(r"@(\d{6})\s*$")
 _DIGITS = re.compile(r"\D")
 
@@ -30,6 +31,31 @@ _DSCR_ELEMENT = "mostRecentDebtServiceCoverageNetOperatingIncomePercentage"
 _DSCR_UW_ELEMENT = "debtServiceCoverageNetOperatingIncomeSecuritizationPercentage"
 _OCCUPANCY_ELEMENT = "mostRecentPhysicalOccupancyPercentage"
 _OCCUPANCY_UW_ELEMENT = "physicalOccupancySecuritizationPercentage"
+
+
+def iter_rows(value):
+    """Yield row dicts from a row, an id map or a nested month map."""
+    if value is None:
+        return
+    if isinstance(value, dict):
+        if isinstance(value.get("id"), str) or "kind" in value:
+            yield value
+            return
+        for item in value.values():
+            yield from iter_rows(item)
+        return
+    if isinstance(value, (list, tuple)):
+        for item in value:
+            yield from iter_rows(item)
+
+
+def month_from_id(row_id):
+    match = _MONTH_SUFFIX.search(str(row_id or ""))
+    return match.group(1) if match else None
+
+
+def strip_month_suffix(row_id):
+    return _MONTH_SUFFIX.sub("", row_id)
 
 
 def _decimal(value):
@@ -104,12 +130,12 @@ def _group_rows(rows_by_month):
         items = [(None, rows_by_month)]
     for key, value in items:
         fallback = _month_key(key)
-        for row in rows.iter_rows(value):
+        for row in iter_rows(value):
             locator = row.get("locator")
             match = _LOCATOR_MONTH.search(str(locator)) if locator else None
             month = match.group(1) if match else None
             if month is None:
-                month = rows.month_from_id(row.get("id"))
+                month = month_from_id(row.get("id"))
             if month is None:
                 month = fallback
             if month is not None:
@@ -123,7 +149,7 @@ def _row_map(month_rows):
         row_id = row.get("id")
         if not isinstance(row_id, str):
             continue
-        base = rows.strip_month_suffix(row_id)
+        base = strip_month_suffix(row_id)
         result[base] = row
         if base != row_id:
             result[row_id] = row

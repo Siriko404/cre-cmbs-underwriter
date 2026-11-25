@@ -2,35 +2,7 @@
 
 from __future__ import annotations
 
-import re
 from decimal import Decimal
-
-_MONTH_SUFFIX = re.compile(r"_M(\d{6})$")
-
-
-def iter_rows(value):
-    """Yield row dicts from a row, an id map or a nested month map."""
-    if value is None:
-        return
-    if isinstance(value, dict):
-        if isinstance(value.get("id"), str) or "kind" in value:
-            yield value
-            return
-        for item in value.values():
-            yield from iter_rows(item)
-        return
-    if isinstance(value, (list, tuple)):
-        for item in value:
-            yield from iter_rows(item)
-
-
-def month_from_id(row_id):
-    match = _MONTH_SUFFIX.search(str(row_id or ""))
-    return match.group(1) if match else None
-
-
-def strip_month_suffix(row_id):
-    return _MONTH_SUFFIX.sub("", row_id)
 
 
 def fmt_decimal(v: Decimal | None) -> str:
