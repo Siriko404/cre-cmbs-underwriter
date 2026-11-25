@@ -34,7 +34,7 @@ _ADDRESS = re.compile(
     r"Suite|Ste|Floor|Fl)\b"
 )
 _FIGURE = re.compile(
-    r"(?<![\w.+-])(?P<sign>[+-]?)(?P<num>\d[\d,]*(?:\.\d+)?)"
+    r"(?<![\w.])(?P<sign>[+-]?)(?P<num>\d[\d,]*(?:\.\d+)?)"
     r"(?P<suffix>\s*(?:x|%|[A-Z]{3}))?"
 )
 
@@ -125,7 +125,7 @@ def _filed_quote_line(line: str, data_rows) -> bool:
         if f"[{row.get('id')}]" not in line:
             continue
         text = quote.strip()
-        if text in without_tags or (without_tags and without_tags in text):
+        if without_tags and without_tags in text:
             return True
     return False
 

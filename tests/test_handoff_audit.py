@@ -145,6 +145,24 @@ class AuditTests(unittest.TestCase):
             handoff.audit("Shock -10% and -20% plus +50 bp", [], []), []
         )
 
+    def test_hyphen_adjacent_numbers_audited(self):
+        self.assertEqual(
+            handoff.audit("range 12-18 months", [], []),
+            ["uncited number 12 on line 1", "uncited number 18 on line 1"],
+        )
+        self.assertEqual(
+            handoff.audit("range 2026-2032", [], []),
+            ["uncited number 2026 on line 1", "uncited number 2032 on line 1"],
+        )
+
+    def test_hyphen_adjacent_number_mismatch(self):
+        self.assertEqual(
+            handoff.audit(
+                "range 12-18 months [L6_x]", [], [calc("L6_x", "99")]
+            ),
+            ["mismatch 12 vs L6_x=99", "mismatch 18 vs L6_x=99"],
+        )
+
     def test_negative_fmt_output_round_trips(self):
         cases = [
             ("x", "-2.2647", None, "-2.2647"),
@@ -178,7 +196,10 @@ class AuditTests(unittest.TestCase):
         )
 
     def test_address_needs_filed_quote(self):
-        row = data("L6_quote", None, cls="filed", source="prospectus", quote="123 Main Street")
+        row = data(
+            "L6_quote", None, cls="filed", source="prospectus",
+            quote="Address 123 Main Street, Suite 400",
+        )
         allowed = "Address 123 Main Street [L6_quote]"
         self.assertEqual(handoff.audit(allowed, [row], []), [])
         bare = "Address 123 Main Street"
@@ -193,6 +214,18 @@ class AuditTests(unittest.TestCase):
             quote="123 Main Street, Suite 400",
         )
         self.assertEqual(handoff.audit("123 Main Street [L6_quote]", [row], []), [])
+
+    def test_address_exemption_is_one_directional(self):
+        row = data(
+            "L6_q", "1", cls="filed", source="prospectus",
+            quote="123 Main Street",
+        )
+        self.assertEqual(
+            handoff.audit(
+                "123 Main Street and 456 Oak Avenue [L6_q]", [row], []
+            ),
+            ["mismatch 123 vs L6_q=1", "mismatch 456 vs L6_q=1"],
+        )
 
 
 if __name__ == "__main__":
