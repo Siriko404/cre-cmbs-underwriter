@@ -488,7 +488,6 @@ def _passage_rows(run_dir, passage_id):
 
 def _check_passage_column(passage, quote, column, printed):
     header_cells = None
-    short_header_cells = None
     quote_cells = None
     for _, text in passage:
         if " | " not in text:
@@ -497,17 +496,14 @@ def _check_passage_column(passage, quote, column, printed):
         if norm(text) == norm(quote):
             quote_cells = cells
             break
-        if cells and prospectus.is_header_label(cells[0].strip(" :")):
-            if len(cells) >= 5:
-                header_cells = cells
-            elif short_header_cells is None:
-                short_header_cells = cells
+        if (len(cells) >= 5
+                and prospectus.is_header_label(cells[0].strip(" :"))):
+            header_cells = cells
     if quote_cells is None:
         return False, "column not valid"
-    chosen = header_cells if header_cells is not None else short_header_cells
-    if chosen is None or column not in chosen:
+    if header_cells is None or column not in header_cells:
         return False, "column not valid"
-    index = chosen.index(column)
+    index = header_cells.index(column)
     if index >= len(quote_cells) or not quote_cells[index]:
         return False, "column not valid"
     if isinstance(printed, str) and printed.strip() not in quote_cells[index]:
