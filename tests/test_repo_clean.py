@@ -47,24 +47,26 @@ def _git(root, *args):
     return proc.stdout
 
 
+def _commit_files(root, filenames, message):
+    _git(root, "init", "-q")
+    _git(root, "add", *filenames)
+    _git(
+        root, "-c", "user.name=test", "-c", "user.email=test@example.com",
+        "commit", "-q", "-m", message,
+    )
+
+
 def _commit_sample(root, filename, content):
     target = root / filename
     if isinstance(content, bytes):
         target.write_bytes(content)
     else:
         target.write_text(content, encoding="utf-8")
-    _git(root, "init", "-q")
-    _git(root, "add", filename)
-    _git(
-        root, "-c", "user.name=test", "-c", "user.email=test@example.com",
-        "commit", "-q", "-m", "add sample",
-    )
+    _commit_files(root, [filename], "add sample")
 
 
 _PRIVATE_KEY_RE = re.compile(PRIVATE_KEY_PATTERN)
 _TOKEN_RES = [(name, re.compile(pattern)) for name, pattern in TOKEN_PATTERNS]
-_XLSX_PATH_RE = re.compile(r"[\w./-]+\.xlsx", re.IGNORECASE)
-_CONTACT_PATH_RE = re.compile(r"[\w./-]*contact\.txt", re.IGNORECASE)
 
 
 def _denylist_lines():
@@ -96,11 +98,15 @@ def _r0_1_allows_xlsx(root):
     doc = Path(root) / "docs" / "DATA-RIGHTS-B.md"
     if not doc.is_file():
         return False
-    text = doc.read_text(encoding="utf-8", errors="replace")
-    return any(
-        "R0-1" in line and "ALLOWED" in line.upper()
-        for line in text.splitlines()
-    )
+    for line in doc.read_text(encoding="utf-8", errors="replace").splitlines():
+        if "R0-1" not in line:
+            continue
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if not any("R0-1" in cell for cell in cells):
+            continue
+        if any(cell.upper() == "ALLOWED" for cell in cells):
+            return True
+    return False
 
 
 def _xlsx_allowed(relative_path, root_allows):
@@ -115,14 +121,26 @@ def _normalize_path(token):
     return re.sub(r"^\./", "", token)
 
 
-def _path_hits(text, xlsx_allowed):
+def _changed_paths(root):
+    proc = subprocess.run(
+        ["git", "log", "--all", "--name-only", "--format="],
+        cwd=root, capture_output=True, text=True, errors="replace",
+    )
+    if proc.returncode != 0:
+        return set()
+    return {line.strip() for line in proc.stdout.splitlines() if line.strip()}
+
+
+def _path_hits(paths, xlsx_allowed):
     hits = set()
-    for token in set(_XLSX_PATH_RE.findall(text)):
-        relative_path = _normalize_path(token)
-        if not _xlsx_allowed(relative_path, xlsx_allowed):
+    for raw in paths:
+        relative_path = _normalize_path(raw)
+        if relative_path.lower().endswith(".xlsx") and not _xlsx_allowed(
+            relative_path, xlsx_allowed
+        ):
             hits.add("restricted xlsx: " + relative_path)
-    for token in set(_CONTACT_PATH_RE.findall(text)):
-        hits.add("contact file: " + _normalize_path(token))
+        if Path(relative_path).name.lower() == "contact" + ".txt":
+            hits.add("contact file: " + relative_path)
     return sorted(hits)
 
 
@@ -163,7 +181,7 @@ def scan_history(root):
     hits = set()
     for hit in _text_hits(proc.stdout, denylist_lines):
         hits.add("history: " + hit)
-    for hit in _path_hits(proc.stdout, xlsx_allowed):
+    for hit in _path_hits(_changed_paths(root), xlsx_allowed):
         hits.add("history: " + hit)
     return sorted(hits)
 
@@ -210,6 +228,40 @@ class RepoCleanTests(unittest.TestCase):
             history_hits = self.scan_history(root)
             self.assertTrue(any("xlsx" in h for h in tree_hits), tree_hits)
             self.assertTrue(any("xlsx" in h for h in history_hits), history_hits)
+
+    def test_r0_1_not_allowed_keeps_xlsx_guard_on(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            docs = root / "docs"
+            docs.mkdir()
+            (docs / "DATA-RIGHTS-B.md").write_text(
+                "| id | decision |\n| --- | --- |\n| R0-1 | NOT ALLOWED |\n",
+                encoding="utf-8",
+            )
+            (root / _XLSX_NAME).write_bytes(b"PK\x03\x04sample")
+            _commit_files(root, ["docs/DATA-RIGHTS-B.md", _XLSX_NAME], "add rights")
+            self.assertTrue(any("xlsx" in h for h in self.scan_tree(root)))
+            self.assertTrue(any("xlsx" in h for h in self.scan_history(root)))
+
+    def test_history_ignores_code_references(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "code.py").write_text(
+                'CONTACT = "contact.txt"\nWORKBOOK = "x.xlsx"\n',
+                encoding="utf-8",
+            )
+            (root / _XLSX_NAME).write_bytes(b"PK\x03\x04sample")
+            _commit_files(root, ["code.py", _XLSX_NAME], "add code and workbook")
+            tree_hits = self.scan_tree(root)
+            history_hits = self.scan_history(root)
+            self.assertFalse(any("code.py" in h for h in tree_hits), tree_hits)
+            self.assertFalse(any("code.py" in h for h in history_hits), history_hits)
+            self.assertEqual(
+                [h for h in history_hits if "xlsx" in h],
+                ["history: restricted xlsx: " + _XLSX_NAME],
+                history_hits,
+            )
+            self.assertTrue(any("xlsx" in h for h in tree_hits), tree_hits)
 
 
 if __name__ == "__main__":
