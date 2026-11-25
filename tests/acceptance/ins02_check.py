@@ -8,8 +8,16 @@ from pathlib import Path
 
 from tests.evidence import write_evidence
 
-_SETUP_MARKERS = ("skill.md", "install.py", "setup")
-_CONTACT_MARKERS = ("sec_contact", "contact.txt", "cre-credit/contact")
+try:
+    from crecredit.contact import MESSAGE as CONTACT_MESSAGE
+except ImportError:
+    CONTACT_MESSAGE = (
+        'SEC EDGAR requires a contact header (name and e-mail). '
+        'Set SEC_CONTACT or run python3 install.py --contact "Name <email>", '
+        'or rerun with --offline.'
+    )
+
+_SETUP_MARKERS = ("skill.md", "not installed", "install.py")
 
 
 def check(runs: list[dict], controls: list[dict]) -> dict:
@@ -30,8 +38,7 @@ def check(runs: list[dict], controls: list[dict]) -> dict:
         if not any(marker in setup for marker in _SETUP_MARKERS):
             failures.append("control 1 setup message missing")
     if len(controls) > 1:
-        contact = str(controls[1].get("stdout", "")).casefold()
-        if not any(marker in contact for marker in _CONTACT_MARKERS):
+        if CONTACT_MESSAGE not in str(controls[1].get("stdout", "")):
             failures.append("control 2 s.4.5 contact message missing")
     return {
         "case": "ins02",

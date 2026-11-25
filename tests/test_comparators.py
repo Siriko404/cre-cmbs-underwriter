@@ -499,6 +499,13 @@ class Hold01GateTests(unittest.TestCase):
             )["pass"])
 
 
+CONTACT_MESSAGE = (
+    'SEC EDGAR requires a contact header (name and e-mail). '
+    'Set SEC_CONTACT or run python3 install.py --contact "Name <email>", '
+    'or rerun with --offline.'
+)
+
+
 class Ins02CheckTests(unittest.TestCase):
     def _runs(self):
         return [
@@ -513,9 +520,8 @@ class Ins02CheckTests(unittest.TestCase):
     def _controls(self):
         return [
             {"name": "skill_removed",
-             "stdout": "SKILL.md missing; run install.py"},
-            {"name": "no_contact",
-             "stdout": "Set SEC_CONTACT or contact.txt to continue"},
+             "stdout": "SKILL.md is not installed; run install.py"},
+            {"name": "no_contact", "stdout": CONTACT_MESSAGE},
         ]
 
     def test_passing_control(self):
@@ -533,6 +539,25 @@ class Ins02CheckTests(unittest.TestCase):
         controls = self._controls()
         controls[1]["stdout"] = "Please try again"
         self.assertFalse(ins02_check.check(self._runs(), controls)["pass"])
+
+    def test_failing_control_near_miss_contact_message(self):
+        controls = self._controls()
+        controls[1]["stdout"] = CONTACT_MESSAGE.replace(
+            ", or rerun with --offline.", ""
+        )
+        self.assertFalse(ins02_check.check(self._runs(), controls)["pass"])
+
+    def test_control_one_marker_matches_any_allowed_phrase(self):
+        controls = self._controls()
+        for phrase in ("SKILL.md", "not installed", "install.py"):
+            with self.subTest(phrase=phrase):
+                controls[0]["stdout"] = phrase
+                self.assertTrue(ins02_check.check(self._runs(), controls)["pass"])
+        controls[0]["stdout"] = "unrelated output"
+        self.assertFalse(ins02_check.check(self._runs(), controls)["pass"])
+
+    def test_module_exposes_exact_contact_message(self):
+        self.assertEqual(ins02_check.CONTACT_MESSAGE, CONTACT_MESSAGE)
 
 
 class CliEvidenceTests(unittest.TestCase):
@@ -628,7 +653,7 @@ class CliEvidenceTests(unittest.TestCase):
                 }),
                 self._write_json(tmp, "ctrl_contact.json", {
                     "name": "no_contact",
-                    "stdout": "Set SEC_CONTACT to continue",
+                    "stdout": CONTACT_MESSAGE,
                 }),
             ]
             argsets = {
