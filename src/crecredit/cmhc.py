@@ -144,9 +144,7 @@ def _column_header(
     column: int, target_row: int,
 ) -> str:
     parts = []
-    for row in reversed(list(_header_rows(
-        cells, first_data_row, column, target_row
-    ))):
+    for row in _header_rows(cells, first_data_row, column, target_row):
         for index in range(column, 1, -1):
             text = cells.get("{0}{1}".format(_col_name(index), row))
             if text and text.strip():
@@ -304,7 +302,7 @@ def summary(cells: list[dict]) -> dict:
             and row.get("sheet") == sheet
             and row.get("row_label") == _TOTAL_ZONE
             and row.get("period") == latest
-            and row.get("column_header", "").split(" | ")[-1] == bedroom
+            and bedroom in row.get("column_header", "").split(" | ")
             and not row.get("suppressed")
             and row.get("value") is not None
         ]

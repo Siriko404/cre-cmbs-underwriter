@@ -7,7 +7,7 @@ import unittest
 from decimal import Decimal
 from pathlib import Path
 
-from crecredit import cmhc
+from crecredit import cite, cmhc
 from tests.fixtures.synthetic import make_cmhc as fx
 
 
@@ -57,7 +57,7 @@ class CmhcTests(unittest.TestCase):
                         self.assertEqual(row["period"], period)
                         self.assertEqual(
                             row["column_header"],
-                            "{0} | {1}".format(period, bedroom),
+                            "{0} | {1}".format(bedroom, period),
                         )
                         self.assertEqual(row["file"], self.relative)
                         self.assertEqual(
@@ -113,6 +113,22 @@ class CmhcTests(unittest.TestCase):
         self.assertEqual(len(rows), 100)
         self.assertTrue(all(row["file"] == str(outside) for row in rows))
 
+    def test_rows_pass_check_cell(self):
+        run_dir = self.tmp / "check_run"
+        target = run_dir / self.relative
+        target.parent.mkdir(parents=True)
+        target.write_bytes(fx.SAMPLE.read_bytes())
+        rows = cmhc.cells(target, run_dir)
+        self.assertEqual(len(rows), 100)
+        failures = [
+            (row["id"], result)
+            for row, result in zip(
+                rows, (cite.check_cell(row, run_dir) for row in rows)
+            )
+            if result != (True, "")
+        ]
+        self.assertEqual(failures, [])
+
     def test_suppressed_cells(self):
         found = [row for row in self.cells if row["suppressed"]]
         self.assertEqual(len(found), len(fx.SUPPRESSED))
@@ -149,7 +165,7 @@ class CmhcTests(unittest.TestCase):
     def test_header_joined(self):
         row = self.row("Table 1.1.2", "Total", "2 Bedroom", "Oct-25")
         self.assertEqual(row["cell"], "L12")
-        self.assertEqual(row["column_header"], "Oct-25 | 2 Bedroom")
+        self.assertEqual(row["column_header"], "2 Bedroom | Oct-25")
 
     def test_header_no_pane(self):
         variant = fx.write_workbook(
