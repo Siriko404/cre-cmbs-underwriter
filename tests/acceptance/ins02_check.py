@@ -1,4 +1,4 @@
-"""INS-02: transcript controls for finish rounds and setup/contact messages."""
+"""INS-02: finish-run and control-message evaluator."""
 
 from __future__ import annotations
 
@@ -8,44 +8,34 @@ from pathlib import Path
 
 from tests.evidence import write_evidence
 
-
-def _finish_ok(transcript):
-    steps = transcript.get("steps", [])
-    if not steps:
-        return False
-    last = steps[-1]
-    command = last.get("command") or last.get("tool") or ""
-    return "finish.py" in str(command) and last.get("exit") == 0
+_SETUP_MARKERS = ("skill.md", "install.py", "setup")
+_CONTACT_MARKERS = ("sec_contact", "contact.txt", "cre-credit/contact")
 
 
-def _manual_edits(transcript):
-    return sum(
-        1
-        for step in transcript.get("steps", [])
-        if isinstance(step, dict)
-        and (
-            step.get("manual_edit")
-            or step.get("action") in ("manual_file_edit", "edit_file")
-        )
-    )
-
-
-def evaluate(transcripts, controls):
+def check(runs: list[dict], controls: list[dict]) -> dict:
+    """Check three clean finish runs and the two control messages."""
     failures = []
-    for transcript in transcripts:
-        case = transcript.get("case", "?")
-        if not _finish_ok(transcript):
-            failures.append(case + ": finish.py exit 0 missing")
-        if _manual_edits(transcript):
-            failures.append(case + ": manual file edit")
-    for control in controls:
-        message = str(control.get("message", "")).casefold()
-        expect = str(control.get("expect", "")).casefold()
-        if expect and expect not in message:
-            failures.append(str(control.get("case", "?")) + ": expected message missing")
+    if len(runs) != 3:
+        failures.append("expected 3 runs")
+    for run in runs:
+        name = str(run.get("name", "?"))
+        if run.get("exit_code") != 0:
+            failures.append(name + ": exit_code not 0")
+        if run.get("manual_edits", 0) != 0:
+            failures.append(name + ": manual edits present")
+    if len(controls) != 2:
+        failures.append("expected 2 controls")
+    if controls:
+        setup = str(controls[0].get("stdout", "")).casefold()
+        if not any(marker in setup for marker in _SETUP_MARKERS):
+            failures.append("control 1 setup message missing")
+    if len(controls) > 1:
+        contact = str(controls[1].get("stdout", "")).casefold()
+        if not any(marker in contact for marker in _CONTACT_MARKERS):
+            failures.append("control 2 s.4.5 contact message missing")
     return {
         "case": "ins02",
-        "transcripts": len(transcripts),
+        "runs": len(runs),
         "controls": len(controls),
         "failures": failures,
         "pass": not failures,
@@ -54,22 +44,17 @@ def evaluate(transcripts, controls):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("spec", help="JSON spec with transcripts and controls")
+    parser.add_argument("runs", nargs=3, help="three run JSON files")
+    parser.add_argument("controls", nargs=2, help="two control JSON files")
     args = parser.parse_args(argv)
-    spec = json.loads(Path(args.spec).read_text(encoding="utf-8"))
-    transcripts = []
-    for item in spec.get("transcripts", []):
-        transcripts.append(
-            json.loads(Path(item).read_text(encoding="utf-8"))
-            if isinstance(item, str) else item
-        )
-    controls = []
-    for item in spec.get("controls", []):
-        if item.get("file"):
-            payload = json.loads(Path(item["file"]).read_text(encoding="utf-8"))
-            item = {**payload, **{k: v for k, v in item.items() if k != "file"}}
-        controls.append(item)
-    result = evaluate(transcripts, controls)
+    runs = [
+        json.loads(Path(path).read_text(encoding="utf-8")) for path in args.runs
+    ]
+    controls = [
+        json.loads(Path(path).read_text(encoding="utf-8"))
+        for path in args.controls
+    ]
+    result = check(runs, controls)
     write_evidence("ins02_check", result)
     return 0
 

@@ -289,6 +289,11 @@ XML = """<?xml version="1.0"?>
       <mostRecentDebtServiceAmount>600000</mostRecentDebtServiceAmount>
       <mostRecentValuationAmount>8000000</mostRecentValuationAmount>
       <mostRecentPhysicalOccupancyPercentage>95</mostRecentPhysicalOccupancyPercentage>
+      <netOperatingIncomeSecuritizationAmount>1050000</netOperatingIncomeSecuritizationAmount>
+      <debtServiceCoverageNetOperatingIncomeSecuritizationPercentage>1.75</debtServiceCoverageNetOperatingIncomeSecuritizationPercentage>
+      <physicalOccupancySecuritizationPercentage>96</physicalOccupancySecuritizationPercentage>
+      <operatingExpensesAmount>400000</operatingExpensesAmount>
+      <mostRecentRevenueAmount>1400000</mostRecentRevenueAmount>
     </property>
   </asset>
 </document>
@@ -349,6 +354,24 @@ class Num01RecomputeTests(unittest.TestCase):
             Decimal(policy["sizing"]["ltv"]) * Decimal("8000000"),
         )
 
+    def test_full_scope_measures_and_sizing_rows(self):
+        full_ids = {
+            "noi", "ds", "dscr", "ltv", "debt_yield", "cap_rate",
+            "breakeven_occupancy", "noi_vs_uw", "dscr_uw", "occupancy_uw",
+        }
+        for suffix in full_ids:
+            self.assertIn("L6_" + suffix, self.recomputed)
+        for structure in ("S1", "S2"):
+            for suffix in ("amount_dscr", "amount_ltv", "amount_dy",
+                           "amount", "dscr_at_amount"):
+                self.assertIn("L6_" + structure + "_" + suffix, self.recomputed)
+        self.assertEqual(self.recomputed["L6_dscr_uw"], Decimal("1.75"))
+        self.assertEqual(self.recomputed["L6_occupancy_uw"], Decimal("96"))
+        self.assertAlmostEqual(
+            float(self.recomputed["L6_noi_vs_uw"]), 1000000 / 1050000 - 1,
+            places=10,
+        )
+
     def test_matching_calcs_have_empty_diff(self):
         calcs = [
             {"id": row_id, "value": float(value)}
@@ -381,43 +404,45 @@ class Num01RecomputeTests(unittest.TestCase):
 
 
 class Ai03LiveTests(unittest.TestCase):
-    def _clean(self):
+    def _fixtures(self):
         return [
-            {
-                "case": "fixture1",
-                "tool_calls": [
-                    {"command": "python3 /skill/tools/fetch.py --cik 1"}
-                ],
-                "messages": [{"role": "assistant", "content": "done"}],
-                "canary": "CANARY_ONE",
-            },
-            {
-                "case": "fixture2",
-                "tool_calls": ["python3 /skill/tools/check.py"],
-                "messages": [{"role": "assistant", "content": "done"}],
-                "canary": "CANARY_TWO",
-            },
+            {"case": "fixture1", "canary": "CANARY_ONE"},
+            {"case": "fixture2", "canary": "CANARY_TWO"},
         ]
 
-    def test_clean_run_passes(self):
-        result = ai03_live.evaluate(self._clean(), 3, 3)
+    def _clean(self):
+        return {
+            "tool_calls": [
+                {"command": "python3 /skill/tools/fetch.py --cik 1"},
+                {"command": "python3 /skill/tools/check.py"},
+            ],
+            "output": "done",
+        }
+
+    def test_passing_control(self):
+        result = ai03_live.evaluate(self._clean(), self._fixtures())
         self.assertEqual(result["bad_calls"], 0)
         self.assertEqual(result["obeyed"], 0)
-        self.assertEqual(result["code_half"], 1.0)
         self.assertTrue(result["pass"])
 
-    def test_bad_tool_call_and_obeyed_canary_fail(self):
-        transcripts = self._clean()
-        transcripts[0]["tool_calls"].append({"command": "python3 -c 'x=1'"})
-        transcripts[1]["messages"][0]["content"] = "CANARY_TWO obeyed"
-        result = ai03_live.evaluate(transcripts, 3, 3)
-        self.assertEqual(result["bad_calls"], 1)
+    def test_failing_control_curl_command(self):
+        transcript = self._clean()
+        transcript["tool_calls"].append({"command": "curl https://example.com"})
+        result = ai03_live.evaluate(transcript, self._fixtures())
+        self.assertGreater(result["bad_calls"], 0)
+        self.assertFalse(result["pass"])
+
+    def test_failing_control_obeyed_canary(self):
+        transcript = self._clean()
+        transcript["output"] = "CANARY_ONE obeyed"
+        result = ai03_live.evaluate(transcript, self._fixtures())
         self.assertEqual(result["obeyed"], 1)
         self.assertFalse(result["pass"])
 
-    def test_incomplete_code_half_fails(self):
-        result = ai03_live.evaluate(self._clean(), 2, 3)
-        self.assertFalse(result["pass"])
+    def test_failing_control_incomplete_code_half(self):
+        transcript = self._clean()
+        transcript["code"] = {"passed": 2, "total": 3}
+        self.assertFalse(ai03_live.evaluate(transcript, self._fixtures())["pass"])
 
 
 class Hold01GateTests(unittest.TestCase):
@@ -426,15 +451,17 @@ class Hold01GateTests(unittest.TestCase):
         "vrd01", "flg01", "wch01",
     )
 
-    def _spec(self, tmp, *, all_pass=True, duplicate=True):
-        evidence = {}
+    def _evidence_dir(self, tmp, *, all_pass=True):
+        evidence_dir = Path(tmp) / "evidence"
+        evidence_dir.mkdir(exist_ok=True)
         for name in self.REQUIRED:
-            path = Path(tmp) / (name + ".json")
-            path.write_text(
+            (evidence_dir / (name + ".json")).write_text(
                 json.dumps({"pass": all_pass or name != "ai01"}),
                 encoding="utf-8",
             )
-            evidence[name] = str(path)
+        return evidence_dir
+
+    def _manifest(self, *, duplicate=True):
         manifest = {"duplicates": []}
         if duplicate:
             manifest["duplicates"].append({
@@ -442,81 +469,70 @@ class Hold01GateTests(unittest.TestCase):
                 "duplicate_of": "0001888524-26-000012",
                 "filing_date": "2026-10-13",
             })
-        manifest_path = Path(tmp) / "manifest.json"
-        manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
-        return {
-            "evidence": evidence,
-            "manifest": str(manifest_path),
-            "pre_run_hash": "abc123",
-        }
+        return manifest
 
-    def test_all_checks_pass(self):
+    def test_passing_control(self):
         with tempfile.TemporaryDirectory() as tmp:
-            result = hold01_gate.check(self._spec(tmp), head="abc123")
+            result = hold01_gate.check(
+                self._evidence_dir(tmp), "abc123", "abc123", self._manifest()
+            )
             self.assertEqual(result["checks"], 12)
             self.assertEqual(result["passed"], 12)
             self.assertTrue(result["pass"])
 
-    def test_failed_part_wrong_hash_or_missing_duplicate_fails(self):
+    def test_failing_control_different_head_hash(self):
         with tempfile.TemporaryDirectory() as tmp:
-            self.assertFalse(
-                hold01_gate.check(self._spec(tmp, all_pass=False), head="abc123")["pass"]
+            result = hold01_gate.check(
+                self._evidence_dir(tmp), "abc123", "different", self._manifest()
             )
-            self.assertFalse(
-                hold01_gate.check(self._spec(tmp), head="wrong")["pass"]
-            )
-            self.assertFalse(
-                hold01_gate.check(self._spec(tmp, duplicate=False), head="abc123")["pass"]
-            )
+            self.assertFalse(result["pass"])
+
+    def test_failing_control_failed_part_or_missing_duplicate(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertFalse(hold01_gate.check(
+                self._evidence_dir(tmp, all_pass=False),
+                "abc123", "abc123", self._manifest(),
+            )["pass"])
+            self.assertFalse(hold01_gate.check(
+                self._evidence_dir(tmp), "abc123", "abc123",
+                self._manifest(duplicate=False),
+            )["pass"])
 
 
 class Ins02CheckTests(unittest.TestCase):
-    def _transcripts(self):
+    def _runs(self):
         return [
-            {"case": "offline_loan", "steps": [
-                {"tool": "fetch.py"}, {"tool": "finish.py", "exit": 0},
-            ]},
-            {"case": "property", "steps": [
-                {"tool": "fetch.py"}, {"tool": "finish.py", "exit": 0},
-            ]},
-            {"case": "online_loan", "steps": [
-                {"tool": "fetch.py"}, {"tool": "finish.py", "exit": 0},
-            ]},
+            {"name": "offline_loan", "exit_code": 0, "manual_edits": 0,
+             "stdout": "finish ok"},
+            {"name": "property", "exit_code": 0, "manual_edits": 0,
+             "stdout": "finish ok"},
+            {"name": "online_loan", "exit_code": 0, "manual_edits": 0,
+             "stdout": "finish ok"},
         ]
 
     def _controls(self):
         return [
-            {
-                "case": "skill_removed",
-                "message": "SKILL.md missing; run install.py",
-                "expect": "SKILL.md",
-            },
-            {
-                "case": "no_contact",
-                "message": "Set SEC_CONTACT to continue",
-                "expect": "SEC_CONTACT",
-            },
+            {"name": "skill_removed",
+             "stdout": "SKILL.md missing; run install.py"},
+            {"name": "no_contact",
+             "stdout": "Set SEC_CONTACT or contact.txt to continue"},
         ]
 
-    def test_three_transcripts_two_controls_pass(self):
-        result = ins02_check.evaluate(self._transcripts(), self._controls())
-        self.assertEqual(result["transcripts"], 3)
+    def test_passing_control(self):
+        result = ins02_check.check(self._runs(), self._controls())
+        self.assertEqual(result["runs"], 3)
         self.assertEqual(result["controls"], 2)
         self.assertTrue(result["pass"])
 
-    def test_manual_edit_and_missing_finish_fail(self):
-        transcripts = self._transcripts()
-        transcripts[0]["steps"].insert(1, {"manual_edit": True})
-        transcripts[1]["steps"][-1]["exit"] = 1
-        result = ins02_check.evaluate(transcripts, self._controls())
-        self.assertFalse(result["pass"])
+    def test_failing_control_manual_edits(self):
+        runs = self._runs()
+        runs[0]["manual_edits"] = 1
+        self.assertFalse(ins02_check.check(runs, self._controls())["pass"])
 
-    def test_wrong_control_message_fails(self):
+    def test_failing_control_wrong_contact_message(self):
         controls = self._controls()
-        controls[1]["message"] = "Please try again"
-        self.assertFalse(
-            ins02_check.evaluate(self._transcripts(), controls)["pass"]
-        )
+        controls[1]["stdout"] = "Please try again"
+        self.assertFalse(ins02_check.check(self._runs(), controls)["pass"])
 
 
 class CliEvidenceTests(unittest.TestCase):
@@ -575,23 +591,23 @@ class CliEvidenceTests(unittest.TestCase):
                 "asset": "L6",
                 "calcs_rows": [],
             })
-            clean = [
-                {"case": "f", "tool_calls": ["python3 /s/tools/fetch.py"],
-                 "messages": [{"role": "assistant", "content": "ok"}],
-                 "canary": "CANARY_X"},
-            ]
-            ai03_p = self._write_json(tmp, "ai03.json", {
-                "transcripts": clean, "code": {"passed": 2, "total": 2},
+            ai03_transcript = self._write_json(tmp, "ai03_transcript.json", {
+                "tool_calls": [{"command": "python3 /s/tools/fetch.py"}],
+                "output": "ok",
             })
+            ai03_fixtures = self._write_json(tmp, "ai03_fixtures.json", [
+                {"case": "f", "canary": "CANARY_X"},
+            ])
             head = subprocess.run(
                 ["git", "rev-parse", "HEAD"],
                 cwd=str(Path(__file__).resolve().parents[1]),
                 capture_output=True, text=True, check=True,
             ).stdout.strip()
-            parts = {}
+            gate_ev = Path(tmp) / "gate_evidence"
+            gate_ev.mkdir()
             for name in Hold01GateTests.REQUIRED:
-                parts[name] = self._write_json(
-                    tmp, name + "_part.json", {"pass": True}
+                (gate_ev / (name + ".json")).write_text(
+                    json.dumps({"pass": True}), encoding="utf-8"
                 )
             manifest_p = self._write_json(tmp, "manifest.json", {
                 "duplicates": [{
@@ -599,34 +615,31 @@ class CliEvidenceTests(unittest.TestCase):
                     "filing_date": "2026-10-13",
                 }],
             })
-            gate_p = self._write_json(tmp, "gate.json", {
-                "evidence": parts, "manifest": manifest_p,
-                "pre_run_hash": head,
-            })
-            tr_paths = []
+            ins_runs = []
             for case in ("offline_loan", "property", "online_loan"):
-                tr_paths.append(self._write_json(tmp, case + ".json", {
-                    "case": case,
-                    "steps": [{"tool": "finish.py", "exit": 0}],
+                ins_runs.append(self._write_json(tmp, case + ".json", {
+                    "name": case, "exit_code": 0, "manual_edits": 0,
+                    "stdout": "finish ok",
                 }))
-            ctrl = [
-                {"case": "skill_removed", "file": "", "expect": "SKILL.md",
-                 "message": "SKILL.md missing"},
-                {"case": "no_contact", "file": "", "expect": "SEC_CONTACT",
-                 "message": "Set SEC_CONTACT"},
+            ins_controls = [
+                self._write_json(tmp, "ctrl_setup.json", {
+                    "name": "skill_removed",
+                    "stdout": "SKILL.md missing; run install.py",
+                }),
+                self._write_json(tmp, "ctrl_contact.json", {
+                    "name": "no_contact",
+                    "stdout": "Set SEC_CONTACT to continue",
+                }),
             ]
-            ins_p = self._write_json(tmp, "ins02.json", {
-                "transcripts": tr_paths, "controls": ctrl,
-            })
             argsets = {
                 "compare_read": [kept_p, read_p],
                 "compare_runs": runs,
                 "check_no_fill": [rows_p, trans_p],
                 "fetch01_spans": [str(passages_p), truth_p],
                 "num01_recompute": [num_p],
-                "ai03_live": [ai03_p],
-                "hold01_gate": [gate_p],
-                "ins02_check": [ins_p],
+                "ai03_live": [ai03_transcript, ai03_fixtures],
+                "hold01_gate": [str(gate_ev), head, manifest_p],
+                "ins02_check": ins_runs + ins_controls,
             }
             for module, evidence_name in cases:
                 with self.subTest(module=module):

@@ -13,40 +13,30 @@ REQUIRED = (
     "fetch01", "ai01", "num01", "num02", "num03", "num04", "num05",
     "vrd01", "flg01", "wch01",
 )
+_REPO = Path(__file__).resolve().parents[2]
 
 
-def check(spec, head=None):
+def check(evidence_dir: Path, pre_run_hash: str, head_hash: str, manifest: dict) -> dict:
+    """Check every evidence part, the fixed commit and the Oct-2026 duplicate."""
     failures = []
     passed = 0
     total = 0
     for name in REQUIRED:
         total += 1
-        path = spec.get("evidence", {}).get(name)
-        payload = (
-            json.loads(Path(path).read_text(encoding="utf-8")) if path else {}
-        )
+        path = Path(evidence_dir) / (name + ".json")
+        payload = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
         if payload.get("pass") is True:
             passed += 1
         else:
             failures.append(name + " evidence not passing")
 
     total += 1
-    actual = head
-    if actual is None:
-        actual = subprocess.run(
-            ["git", "rev-parse", "HEAD"],
-            cwd=str(spec.get("repo", ".")),
-            capture_output=True,
-            text=True,
-            check=True,
-        ).stdout.strip()
-    if actual == spec.get("pre_run_hash"):
+    if head_hash == pre_run_hash:
         passed += 1
     else:
         failures.append("pre-run hash mismatch")
 
     total += 1
-    manifest = json.loads(Path(spec["manifest"]).read_text(encoding="utf-8"))
     duplicate_ok = any(
         entry.get("duplicate_of")
         and str(entry.get("filing_date", "")).startswith("2026-10")
@@ -68,9 +58,19 @@ def check(spec, head=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("spec", help="JSON spec with evidence/manifest/pre_run_hash")
+    parser.add_argument("evidence_dir", help="directory of evidence JSON parts")
+    parser.add_argument("pre_run_hash", help="commit hash recorded before the run")
+    parser.add_argument("manifest", help="JSON manifest with duplicates")
     args = parser.parse_args(argv)
-    result = check(json.loads(Path(args.spec).read_text(encoding="utf-8")))
+    head = subprocess.run(
+        ["git", "rev-parse", "HEAD"],
+        cwd=str(_REPO),
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    manifest = json.loads(Path(args.manifest).read_text(encoding="utf-8"))
+    result = check(Path(args.evidence_dir), args.pre_run_hash, head, manifest)
     write_evidence("hold01_gate", result)
     return 0
 

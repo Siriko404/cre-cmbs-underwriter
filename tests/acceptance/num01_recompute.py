@@ -27,6 +27,10 @@ _ELEMENTS = {
     "occupancy": "mostRecentPhysicalOccupancyPercentage",
     "balance": "reportPeriodEndScheduledLoanBalanceAmount",
     "rate": "reportPeriodInterestRatePercentage",
+    "noi_uw": "netOperatingIncomeSecuritizationAmount",
+    "dscr_uw_ps": "debtServiceCoverageNetOperatingIncomeSecuritizationPercentage",
+    "occupancy_uw": "physicalOccupancySecuritizationPercentage",
+    "payment": "periodicPrincipalAndInterestPaymentSecuritizationAmount",
 }
 
 _RATIO_SUFFIXES = {
@@ -172,6 +176,26 @@ def recompute(xml_paths, quotes, asset):
     if balance not in (None, 0) and noi is not None:
         result[prefix + "_debt_yield"] = noi / balance
 
+    noi_uw_values = found["noi_uw"]
+    noi_uw = sum(noi_uw_values, Decimal(0)) if noi_uw_values else None
+    if noi is not None and noi_uw:
+        result[prefix + "_noi_vs_uw"] = noi / noi_uw - Decimal(1)
+    if found["dscr_uw_ps"]:
+        result[prefix + "_dscr_uw"] = found["dscr_uw_ps"][0]
+    elif noi_uw is not None and found["payment"]:
+        payment = sum(found["payment"], Decimal(0))
+        if payment:
+            result[prefix + "_dscr_uw"] = noi_uw / (Decimal(12) * payment)
+    if found["occupancy_uw"]:
+        result[prefix + "_occupancy_uw"] = found["occupancy_uw"][0]
+    opex = sum(found["opex"], Decimal(0)) if found["opex"] else None
+    revenue = sum(found["revenue"], Decimal(0)) if found["revenue"] else None
+    occupancy = found["occupancy"][0] if found["occupancy"] else None
+    if opex is not None and revenue and occupancy and ds is not None:
+        grossed = revenue / occupancy
+        if grossed:
+            result[prefix + "_breakeven_occupancy"] = (opex + ds) / grossed
+
     policy = _policy()
     sens = policy["sensitivity"]
     years = _decimal(sens["refinance_amortization_years"])
@@ -207,19 +231,27 @@ def recompute(xml_paths, quotes, asset):
     for structure, terms in policy["structures"].items():
         if not re.fullmatch(r"S\d+", structure):
             continue
-        options = []
-        if noi is not None and rate is not None and sizing_dscr:
+        constant = None
+        if rate is not None and terms.get("amortization_years"):
             term_years = _decimal(terms["amortization_years"])
             if term_years:
                 constant = _constant(rate + _decimal(terms["rate_add"]), term_years)
-                if sizing_dscr * constant:
-                    options.append(noi / (sizing_dscr * constant))
+        amounts = {}
+        if noi is not None and constant and sizing_dscr:
+            amounts["amount_dscr"] = noi / (sizing_dscr * constant)
         if valuation is not None and sizing_ltv:
-            options.append(sizing_ltv * valuation)
+            amounts["amount_ltv"] = sizing_ltv * valuation
         if noi is not None and sizing_dy:
-            options.append(noi / sizing_dy)
-        if options:
-            result[prefix + "_" + structure + "_amount"] = min(options)
+            amounts["amount_dy"] = noi / sizing_dy
+        for suffix, value in amounts.items():
+            result[prefix + "_" + structure + "_" + suffix] = value
+        if amounts:
+            amount = min(amounts.values())
+            result[prefix + "_" + structure + "_amount"] = amount
+            if noi is not None and constant and amount:
+                result[prefix + "_" + structure + "_dscr_at_amount"] = (
+                    noi / (amount * constant)
+                )
 
     for quote_id, quote in _quote_map(quotes).items():
         value = _quote_value(quote)
