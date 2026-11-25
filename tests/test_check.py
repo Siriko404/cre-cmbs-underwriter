@@ -4,6 +4,7 @@ import csv
 import json
 import os
 import shutil
+import stat
 import tempfile
 import unittest
 from pathlib import Path
@@ -17,12 +18,19 @@ RUN_MINI = Path("tests/fixtures/run_mini")
 INT02 = Path("tests/fixtures/property/int02")
 
 
+def _make_writable(root):
+    root = Path(root)
+    for path in [root, *root.rglob("*")]:
+        os.chmod(path, path.stat().st_mode | stat.S_IWUSR)
+
+
 def _copy_fixture(mode, tmp):
     src = RUN_MINI / mode
     dst = Path(tmp) / "run"
     if dst.exists():
         shutil.rmtree(dst)
     shutil.copytree(src, dst)
+    _make_writable(dst)
     return dst
 
 
@@ -267,6 +275,7 @@ class CheckMarketTests(unittest.TestCase):
             (run / "sources" / "cmhc").mkdir(parents=True, exist_ok=True)
             shutil.copy("tests/fixtures/synthetic/cmhc_sample.xlsx",
                         run / "sources" / "cmhc" / "sample.xlsx")
+            _make_writable(run / "sources" / "cmhc" / "sample.xlsx")
             check_steps.run()
             self.assertTrue((run / "data.csv").exists())
 
