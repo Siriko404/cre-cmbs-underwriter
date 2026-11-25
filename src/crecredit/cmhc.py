@@ -286,14 +286,23 @@ def cells(xlsx_path: Path, run_dir: Path) -> list[dict]:
     return rows
 
 
+def _period_year(period: str) -> int:
+    if not isinstance(period, str):
+        raise ValueError("bad CMHC period: {0!r}".format(period))
+    match = re.fullmatch(r"Oct-(\d{1,2})", period)
+    if match is None:
+        raise ValueError("bad CMHC period: {0!r}".format(period))
+    return 2000 + int(match.group(1))
+
+
 def summary(cells: list[dict]) -> dict:
     """Latest-period Total-zone cell rows for rents, vacancy and context."""
-    periods = sorted({
+    periods = {
         row.get("period") for row in cells if row.get("kind") == "cell"
-    })
+    }
     if not periods:
         raise ValueError("no CMHC periods to summarise")
-    latest = periods[-1]
+    latest = max(periods, key=_period_year)
 
     def find(sheet: str, bedroom: str) -> dict:
         found = [
@@ -302,7 +311,7 @@ def summary(cells: list[dict]) -> dict:
             and row.get("sheet") == sheet
             and row.get("row_label") == _TOTAL_ZONE
             and row.get("period") == latest
-            and bedroom in row.get("column_header", "").split(" | ")
+            and row.get("column_header", "").split(" | ")[-1] == bedroom
             and not row.get("suppressed")
             and row.get("value") is not None
         ]

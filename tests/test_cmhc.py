@@ -57,7 +57,7 @@ class CmhcTests(unittest.TestCase):
                         self.assertEqual(row["period"], period)
                         self.assertEqual(
                             row["column_header"],
-                            "{0} | {1}".format(bedroom, period),
+                            "{0} | {1}".format(period, bedroom),
                         )
                         self.assertEqual(row["file"], self.relative)
                         self.assertEqual(
@@ -165,7 +165,7 @@ class CmhcTests(unittest.TestCase):
     def test_header_joined(self):
         row = self.row("Table 1.1.2", "Total", "2 Bedroom", "Oct-25")
         self.assertEqual(row["cell"], "L12")
-        self.assertEqual(row["column_header"], "2 Bedroom | Oct-25")
+        self.assertEqual(row["column_header"], "Oct-25 | 2 Bedroom")
 
     def test_header_no_pane(self):
         variant = fx.write_workbook(
@@ -180,6 +180,32 @@ class CmhcTests(unittest.TestCase):
             row["id"]: row["column_header"] for row in plain
         }
         self.assertEqual(no_pane_headers, pane_headers)
+
+    def test_summary_bedroom_is_last_header_part(self):
+        rows = list(self.cells)
+        decoy = dict(self.row(fx.TABLES[1], "Total", "1 Bedroom", "Oct-25"))
+        decoy["id"] = "M_112_DECOY"
+        decoy["column_header"] = "1 Bedroom | Other"
+        rows.append(decoy)
+        summary = cmhc.summary(rows)
+        self.assertEqual(summary["one_bed_rent"]["id"], "M_112_H12")
+        self.assertEqual(
+            summary["one_bed_rent"]["column_header"].split(" | ")[-1],
+            "1 Bedroom",
+        )
+        self.assertEqual(
+            summary["total_vacancy"]["column_header"].split(" | ")[-1],
+            "Total",
+        )
+
+    def test_summary_latest_period_by_year(self):
+        rows = [dict(row) for row in self.cells]
+        for row in rows:
+            if row["period"] == "Oct-24":
+                row["period"] = "Oct-9"
+        summary = cmhc.summary(rows)
+        self.assertEqual(summary["latest_period"], "Oct-25")
+        self.assertEqual(summary["one_bed_rent"]["period"], "Oct-25")
 
     def test_summary(self):
         summary = cmhc.summary(self.cells)
