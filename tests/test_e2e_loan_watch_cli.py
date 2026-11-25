@@ -9,6 +9,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from decimal import Decimal
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[1]
@@ -150,6 +151,48 @@ class LoanWatchCliChainTests(unittest.TestCase):
                     result.stdout
                 ),
             )
+
+    def test_loan_figures_have_expected_decimal_values(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            self._copy_repo(root)
+            result, run_dir = self._loan_chain(root, self._environment())
+            self._assert_outputs(run_dir)
+            calcs = self._calcs(run_dir)
+            expected = {
+                "L6_noi": Decimal("900000"),
+                "L6_ds": Decimal("600000"),
+                "L6_dscr": Decimal("1.5"),
+                "L6_ltv": Decimal("1000000") / Decimal("15000000"),
+                "L6_debt_yield": Decimal("0.9"),
+                "L6_rule_line": Decimal("6"),
+            }
+            for row_id, value in expected.items():
+                raw = calcs[row_id]["value"]
+                self.assertNotEqual(raw, "", row_id + " is not numeric")
+                actual = Decimal(raw)
+                self.assertLessEqual(
+                    abs(actual - value), Decimal("1e-12"),
+                    "{0}: expected {1}, got {2}".format(row_id, value, actual),
+                )
+
+    def test_cached_rows_match_fixture_amount(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            self._copy_repo(root)
+            result, run_dir = self._loan_chain(root, self._environment())
+            self._assert_outputs(run_dir)
+            with (run_dir / "data.csv").open(newline="", encoding="utf-8") as handle:
+                data = {row["id"]: row for row in csv.DictReader(handle)}
+            cutoff = data.get("L6_whole_cutoff_balance")
+            self.assertIsNotNone(
+                cutoff, "cached whole_cutoff_balance row missing from data.csv"
+            )
+            self.assertEqual(cutoff["quote"], "6 | Office | 1,000,000")
+            self.assertEqual(cutoff["value"], "1000000")
+            self.assertEqual(cutoff["locator"], "lines.txt:14")
+            self.assertEqual(cutoff["class"], "filed")
+            self.assertEqual(self._calcs(run_dir)["L6_balance"]["value"], cutoff["value"])
 
     def test_watch_three_months(self):
         with tempfile.TemporaryDirectory() as tmp:
