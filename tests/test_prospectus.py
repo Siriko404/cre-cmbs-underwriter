@@ -1,5 +1,6 @@
 """HTML prospectus flattening and per-loan passage cutting."""
 
+import re
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -28,6 +29,26 @@ class FlattenTests(unittest.TestCase):
         self.assertIn("6 | Office | 1,000,000", first)
         self.assertIn("LOAN #6 Summary", first)
 
+    def test_nested_table_flattened_into_row(self):
+        html = (
+            b"<table><tr><td>6</td><td><table><tr><td>Office</td>"
+            b"<td>Tower</td></tr></table></td><td>1,000,000</td></tr></table>"
+        )
+        self.assertEqual(
+            prospectus.flatten(html), ["6 | Office | Tower | 1,000,000"]
+        )
+
+    def test_only_pinned_tags_start_lines(self):
+        html = b"<blockquote>a</blockquote><span>b</span><p>c</p><section>d</section>"
+        self.assertEqual(prospectus.flatten(html), ["a b", "c", "d"])
+
+    def test_script_style_dropped(self):
+        html = (
+            b"<p>visible</p><script>hidden script</script>"
+            b"<style>hidden style</style><p>tail</p>"
+        )
+        self.assertEqual(prospectus.flatten(html), ["visible", "tail"])
+
 
 class CutTests(unittest.TestCase):
     def test_cut_own_loan_only(self):
@@ -39,7 +60,7 @@ class CutTests(unittest.TestCase):
         self.assertIn("## P2 (file: sources/prospectus/lines.txt, lines 11-13)", text)
         self.assertIn("4: LOAN #6 Summary", text)
         self.assertIn("5: Loan 6 is an office property example with an appraised value.", text)
-        self.assertIn("11: Loan | Type | Amount", text)
+        self.assertIn("11: # | Loan | Type | Amount | Note", text)
         self.assertIn("13: 6 | Office | 1,000,000", text)
         for absent in (
             "LOAN #5 Summary",
@@ -53,20 +74,22 @@ class CutTests(unittest.TestCase):
 
     def test_caps_truncate(self):
         lines = ["LOAN #6 Summary"] + ["x" * 100] * 250
-        lines += ["ANNEX A", "Loan | Value", "6 | 1"]
+        lines += ["ANNEX A", "# | A | B | C | D", "6 | 1"]
         text = prospectus.cut(lines, "6")
         passage = text[text.index("## P1"):text.index("## P2")]
-        self.assertLessEqual(len(passage), 8000)
         self.assertTrue(
             passage.startswith(
-                "## P1 (file: sources/prospectus/lines.txt, lines 1-74)"
+                "## P1 (file: sources/prospectus/lines.txt, lines 1-77)"
             )
         )
-        self.assertIn("[truncated: lines 75-251 omitted]", passage)
+        self.assertIn("[truncated: lines 78-251 omitted]", passage)
+        body = [line for line in passage.splitlines() if re.match(r"^\d+: ", line)]
+        self.assertEqual(len(body), 77)
+        self.assertLessEqual(sum(len(line) + 1 for line in body), 8000)
 
     def test_total_cap(self):
         self.assertEqual(prospectus._MAX_TOTAL_CHARS, 150000)
-        lines = ["LOAN #6 Summary", "short line", "ANNEX A", "Loan | Value", "6 | 1"]
+        lines = ["LOAN #6 Summary", "short line", "ANNEX A", "# | A | B | C | D", "6 | 1"]
         with mock.patch.object(prospectus, "_MAX_TOTAL_CHARS", 80):
             text = prospectus.cut(lines, "6")
         self.assertIn("[truncated:", text)
@@ -91,6 +114,44 @@ class CutTests(unittest.TestCase):
         self.assertIn("6 | Office | 1,000,000", text)
         self.assertIn(" | Main St | 2026-01-01", text)
         self.assertNotIn("7 | Retail | 2,000,000", text)
+
+    def test_annex_header_requires_five_cells(self):
+        lines = [
+            "LOAN #6 Summary", "text", "ANNEX A",
+            "# | Type | Amount", "6 | Office | 1,000,000",
+        ]
+        text = prospectus.cut(lines, "6")
+        self.assertIn("no annex row found for loan 6", text)
+        self.assertNotIn("6 | Office | 1,000,000", text)
+
+    def test_annex_header_variants(self):
+        for header in (
+            "# | A | B | C | D",
+            "Loan No. | A | B | C | D",
+            "LOAN # | A | B | C | D",
+        ):
+            lines = [
+                "LOAN #6 Summary", "text", "ANNEX A", header,
+                "6 | Office | 1,000,000",
+            ]
+            text = prospectus.cut(lines, "6")
+            self.assertIn("6 | Office | 1,000,000", text)
+            self.assertNotIn("no annex row found for loan 6", text)
+
+    def test_annex_start_after_summary_sections(self):
+        lines = [
+            "ANNEX A (early example)",
+            "# | A | B | C | D",
+            "6 | Early | 1 | 2 | 3",
+            "LOAN #6 Summary",
+            "Loan 6 text.",
+            "ANNEX A - Property Schedule",
+            "# | A | B | C | D",
+            "6 | Real | 1 | 2 | 3",
+        ]
+        text = prospectus.cut(lines, "6")
+        self.assertIn("6 | Real | 1 | 2 | 3", text)
+        self.assertNotIn("6 | Early | 1 | 2 | 3", text)
 
 
 if __name__ == "__main__":

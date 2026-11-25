@@ -14,16 +14,16 @@ _MAX_PASSAGE_CHARS = 8000
 _MAX_PASSAGE_ROWS = 100
 _MAX_TOTAL_CHARS = 150000
 
-_PASSAGE_RESERVE = 256
 _TOTAL_RESERVE = 64
 
 _LOAN_ANY = re.compile(r"^LOAN #\d+\b", re.IGNORECASE)
-_ANNEX = re.compile(r"^ANNEX\b", re.IGNORECASE)
+_ANNEX = re.compile(r"^(ANNEX|Annex) A\b", re.IGNORECASE)
+_HEADER_FIRST_CELLS = frozenset({"#", "loan no.", "loan #"})
 
-_SKIP_TAGS = frozenset({"head", "script", "style", "noscript"})
+_SKIP_TAGS = frozenset({"script", "style"})
 _BLOCK_TAGS = frozenset({
-    "p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "li", "ul", "ol",
-    "section", "article", "header", "footer", "blockquote", "table", "hr",
+    "p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6",
+    "table", "section",
 })
 
 
@@ -36,11 +36,14 @@ class _Flattener(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.lines: list[str] = []
         self._parts: list[str] = []
-        self._cells: list[str] = []
-        self._cell_parts: list[str] = []
-        self._in_row = False
-        self._in_cell = False
+        self._rows: list[list[str]] = []
+        self._cell_parts: list[list[str]] = []
+        self._cell_nested: list[bool] = []
         self._skip = 0
+
+    @property
+    def _in_cell(self) -> bool:
+        return bool(self._cell_parts)
 
     def _flush(self) -> None:
         if self._parts and not self._in_cell:
@@ -56,7 +59,7 @@ class _Flattener(HTMLParser):
         if not text:
             return
         if self._in_cell:
-            self._cell_parts.append(text)
+            self._cell_parts[-1].append(text)
         else:
             self._parts.append(text)
 
@@ -68,18 +71,22 @@ class _Flattener(HTMLParser):
             return
         if tag == "br":
             if self._in_cell:
-                self._cell_parts.append(" ")
-            elif not self._in_row:
+                self._cell_parts[-1].append(" ")
+            elif not self._rows:
                 self._flush()
+            return
+        if tag == "table":
+            if self._in_cell:
+                self._cell_nested[-1] = True
+            self._flush()
             return
         if tag == "tr":
             self._flush()
-            self._in_row = True
-            self._cells = []
+            self._rows.append([])
             return
         if tag in ("td", "th"):
-            self._in_cell = True
-            self._cell_parts = []
+            self._cell_parts.append([])
+            self._cell_nested.append(False)
             return
         if tag in _BLOCK_TAGS:
             self._flush()
@@ -91,16 +98,20 @@ class _Flattener(HTMLParser):
         if self._skip:
             return
         if tag in ("td", "th"):
-            if self._in_cell:
-                self._cells.append(" ".join(self._cell_parts).strip())
-                self._in_cell = False
+            if self._cell_parts:
+                parts = self._cell_parts.pop()
+                nested = self._cell_nested.pop()
+                cell = _collapse(" ".join(parts))
+                if cell or not nested:
+                    self._rows[-1].append(cell)
             return
         if tag == "tr":
-            self._in_row = False
-            cells = self._cells
-            self._cells = []
-            if any(cells):
-                self.lines.append(" | ".join(cells))
+            if self._rows:
+                cells = self._rows.pop()
+                if self._rows:
+                    self._rows[-1].extend(cells)
+                elif any(cells):
+                    self.lines.append(" | ".join(cells))
             return
         if tag in _BLOCK_TAGS:
             self._flush()
@@ -130,6 +141,12 @@ def _first_cell(line: str) -> str:
     return line.split(" | ", 1)[0].strip()
 
 
+def _last_summary_line(lines: list[str]) -> int:
+    return next(
+        (i for i in range(len(lines) - 1, -1, -1) if _LOAN_ANY.match(lines[i])), -1
+    )
+
+
 def _summary_indices(lines: list[str], number: str) -> list[int] | None:
     start = next(
         (i for i, line in enumerate(lines) if _loan_heading(line, number)), None
@@ -145,11 +162,21 @@ def _summary_indices(lines: list[str], number: str) -> list[int] | None:
 
 
 def _annex_indices(lines: list[str], number: str) -> list[int] | None:
-    start = next((i for i, line in enumerate(lines) if _ANNEX.match(line)), None)
+    after = _last_summary_line(lines)
+    start = next(
+        (i for i in range(after + 1, len(lines)) if _ANNEX.match(lines[i])), None
+    )
     if start is None:
         return None
     header = next(
-        (i for i in range(start + 1, len(lines)) if _is_row(lines[i])), None
+        (
+            i
+            for i in range(start + 1, len(lines))
+            if _is_row(lines[i])
+            and _first_cell(lines[i]).lower() in _HEADER_FIRST_CELLS
+            and len(lines[i].split(" | ")) >= 5
+        ),
+        None,
     )
     if header is None:
         return None
@@ -178,12 +205,11 @@ def _render_passage(
     included: list[tuple[int, str]] = []
     used = 0
     rows = 0
-    budget = _MAX_PASSAGE_CHARS - _PASSAGE_RESERVE
     for index in indices:
         text = lines[index]
         rendered = "{0}: {1}\n".format(index + 1, text)
         is_row = _is_row(text)
-        if used + len(rendered) > budget:
+        if used + len(rendered) > _MAX_PASSAGE_CHARS:
             break
         if is_row and rows >= _MAX_PASSAGE_ROWS:
             break
