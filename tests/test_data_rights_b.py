@@ -10,6 +10,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from crecredit import paths
+from tests.evidence import write_evidence
 
 
 def _r0_tables(doc):
@@ -36,12 +37,15 @@ def _r0_tables(doc):
     return tables
 
 
+BLANK_TOKENS = {"", "R0-1 pending", "TBD", "-"}
+
+
 def _table_blank(table_lines):
     # skip header + separator
     data_rows = table_lines[2:]
     for row in data_rows:
         cells = [c.strip() for c in row.strip().strip("|").split("|")]
-        if any(cell == "" for cell in cells):
+        if any(cell in BLANK_TOKENS for cell in cells):
             return True
     return False
 
@@ -234,6 +238,22 @@ class DataRightsBTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         doc = (root / "docs" / "DATA-RIGHTS-B.md").read_text(encoding="utf-8")
         problems = audit(doc, root / "cache", root / "data")
+        tables = _r0_tables(doc)
+        tables_filled = sum(
+            1 for r0 in ("R0-1", "R0-2", "R0-3", "R0-4")
+            if r0 in tables and not _table_blank(tables[r0])
+        )
+        unconfirmed_shipped = sum(
+            1 for pr in problems if "raw CMHC .xlsx" in pr
+        )
+        write_evidence(
+            "dat02_rights_gate",
+            {
+                "tables_filled": tables_filled,
+                "unconfirmed_shipped": unconfirmed_shipped,
+                "pass": problems == [],
+            },
+        )
         self.assertEqual(problems, [], problems)
 
 
