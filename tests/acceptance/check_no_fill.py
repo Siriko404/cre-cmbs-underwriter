@@ -33,19 +33,29 @@ def check(rows_json, transcript_unanswered):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("rows", help="JSON map of row id to row")
-    parser.add_argument("transcript", help="JSON list of unanswered keys")
+    parser.add_argument("pairs", nargs="+", help="rows.json and transcript.json per run")
     args = parser.parse_args(argv)
-    rows = json.loads(Path(args.rows).read_text(encoding="utf-8"))
-    transcript = json.loads(Path(args.transcript).read_text(encoding="utf-8"))
-    unanswered = transcript.get("unanswered", []) if isinstance(transcript, dict) else transcript
-    violations = check(rows, unanswered)
+    if len(args.pairs) % 2:
+        parser.error("pass rows.json and transcript.json in pairs")
+    total_unanswered = 0
+    all_violations = []
+    for rows_path, transcript_path in zip(args.pairs[::2], args.pairs[1::2]):
+        rows = json.loads(Path(rows_path).read_text(encoding="utf-8"))
+        transcript = json.loads(Path(transcript_path).read_text(encoding="utf-8"))
+        unanswered = (
+            transcript.get("unanswered", [])
+            if isinstance(transcript, dict) else transcript
+        )
+        total_unanswered += len(unanswered)
+        all_violations.extend(check(rows, unanswered))
     payload = {
         "case": "int03",
-        "unanswered": len(unanswered),
-        "violation_count": len(violations),
-        "fields": list(unanswered),
-        "pass": not violations,
+        "runs": len(args.pairs) // 2,
+        "unanswered": total_unanswered,
+        "violation_count": len(all_violations),
+        "fields": [item.split("key ", 1)[-1].split(" ", 1)[0]
+                   for item in all_violations],
+        "pass": not all_violations,
     }
     write_evidence("int03_no_ai_fill", payload)
     return 0

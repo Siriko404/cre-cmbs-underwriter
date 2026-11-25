@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from pathlib import Path
 
 from tests.evidence import write_evidence
@@ -46,12 +47,19 @@ def main(argv=None):
     args = parser.parse_args(argv)
     runs = [json.loads(Path(path).read_text(encoding="utf-8")) for path in args.runs]
     diffs = diff(runs)
+    loans = set()
+    for run in runs:
+        for row in run:
+            match = re.search(r"(?:^|_)(L\d+)_", str(row.get("id")))
+            if match:
+                loans.add(match.group(1))
     payload = {
         "case": "ai02",
         "runs": len(runs),
+        "loans": len(loans),
         "diff_count": len(diffs),
         "fields": [item.split(" ", 1)[0] for item in diffs],
-        "pass": not diffs,
+        "pass": not diffs and len(runs) == 3 and len(loans) == 3,
     }
     write_evidence("ai02_repeatability", payload)
     return 0

@@ -1,4 +1,4 @@
-"""FETCH-01: verify passages.md files each asset under its correct section."""
+"""FETCH-01: verify passages.md files each asset under the correct section."""
 
 from __future__ import annotations
 
@@ -10,55 +10,59 @@ from pathlib import Path
 from tests.evidence import write_evidence
 
 
-def _sections(passages_md):
-    sections = []
-    heading = None
-    body = []
-    for line in passages_md.splitlines():
-        if line.lstrip().startswith("#"):
-            if heading is not None:
-                sections.append((heading, "\n".join(body)))
-            heading = line.lstrip().lstrip("#").strip()
-            body = []
-        else:
-            body.append(line)
-    if heading is not None:
-        sections.append((heading, "\n".join(body)))
-    return sections
+def _loan_token(asset):
+    match = re.match(r"^\d+_(L\d+)$", str(asset))
+    return match.group(1) if match else str(asset)
+
+
+def _citation_lines(passages_md, loan):
+    pattern = re.compile(r"\[?" + re.escape(loan) + r"_")
+    return [
+        number
+        for number, line in enumerate(passages_md.splitlines(), start=1)
+        if pattern.search(line)
+    ]
+
+
+def _in_ranges(number, sections):
+    return any(
+        int(section["start"]) <= number <= int(section["end"])
+        for section in sections
+    )
 
 
 def compare(passages_md, truth):
-    """Return counts of assets found and any sections placed incorrectly."""
-    sections = _sections(passages_md)
-    assets = truth.get("assets", [])
-    expected = truth.get("sections", {})
+    """Return assets found and assets whose citations left their sections."""
     found = 0
     wrong = []
     missing = []
-    for asset in assets:
-        marker = "[" + str(asset) + "_"
-        hits = [heading for heading, body in sections if marker in body]
-        if not hits:
-            missing.append(str(asset))
+    expected_count = 0
+    for asset, entry in truth.items():
+        expect_found = bool(entry.get("asset_found", True))
+        if expect_found:
+            expected_count += 1
+        lines = _citation_lines(passages_md, _loan_token(asset))
+        if not lines:
+            if expect_found:
+                missing.append(str(asset))
             continue
         found += 1
-        token = str(expected.get(asset, str(asset))).lstrip("#").strip()
-        pattern = re.compile(r"\b" + re.escape(token) + r"\b")
-        if any(pattern.search(heading) is None for heading in hits):
+        sections = entry.get("sections", [])
+        if any(not _in_ranges(number, sections) for number in lines):
             wrong.append(str(asset))
     return {
         "assets_found": found,
-        "assets_expected": len(assets),
+        "assets_expected": expected_count,
         "wrong_sections": wrong,
         "missing": missing,
-        "pass": found == len(assets) and not wrong and not missing,
+        "pass": found == expected_count and not wrong and not missing,
     }
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("passages", help="path to passages.md")
-    parser.add_argument("truth", help="JSON truth with assets/sections")
+    parser.add_argument("truth", help="JSON truth keyed by <trust_cik>_L<a>")
     args = parser.parse_args(argv)
     passages = Path(args.passages).read_text(encoding="utf-8")
     truth = json.loads(Path(args.truth).read_text(encoding="utf-8"))
@@ -69,7 +73,7 @@ def main(argv=None):
         "found": result["assets_found"],
         "wrong": len(result["wrong_sections"]),
         "fields": result["wrong_sections"] + result["missing"],
-        "pass": result["pass"],
+        "pass": result["pass"] and result["assets_expected"] == 10,
     }
     write_evidence("fetch01_passages", payload)
     return 0

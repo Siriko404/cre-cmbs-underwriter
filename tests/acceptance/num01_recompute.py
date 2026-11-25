@@ -1,8 +1,9 @@
 """NUM-01: independent recompute from raw XML text + quotes.
 
 This module deliberately does not import any ``crecredit`` calc module: it
-parses the XML itself and applies its own formulas so it can check the pipeline
-without sharing its arithmetic.
+parses the XML itself, reads thresholds from ``data/cre_policy.json`` and
+applies its own Decimal formulas so it can check the pipeline without sharing
+its arithmetic.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from pathlib import Path
 
 from tests.evidence import write_evidence
 
+_POLICY = Path(__file__).resolve().parents[2] / "data" / "cre_policy.json"
 _ELEMENTS = {
     "noi": "mostRecentNetOperatingIncomeAmount",
     "ds": "mostRecentDebtServiceAmount",
@@ -24,6 +26,7 @@ _ELEMENTS = {
     "valuation": "mostRecentValuationAmount",
     "occupancy": "mostRecentPhysicalOccupancyPercentage",
     "balance": "reportPeriodEndScheduledLoanBalanceAmount",
+    "rate": "reportPeriodInterestRatePercentage",
 }
 
 _RATIO_SUFFIXES = {
@@ -76,6 +79,12 @@ def _values(root, element):
     return found
 
 
+def _quote_map(quotes):
+    if isinstance(quotes, list):
+        return {row.get("id"): row for row in quotes if isinstance(row, dict) and row.get("id")}
+    return dict(quotes or {})
+
+
 def _quote_value(quote):
     if isinstance(quote, dict):
         for key in ("value", "printed", "quote", "text"):
@@ -96,8 +105,29 @@ def _prefix(asset):
     return "L" + text
 
 
+def _policy():
+    return json.loads(_POLICY.read_text(encoding="utf-8"))
+
+
+def _constant(rate, years):
+    monthly = rate / Decimal(12)
+    periods = Decimal(12) * years
+    return Decimal(12) * monthly / (
+        Decimal(1) - (Decimal(1) + monthly) ** (-periods)
+    )
+
+
+def _noi_tag(value):
+    percent = abs(Decimal(str(value))) * Decimal(100)
+    return "noi_m{0}".format(int(percent))
+
+
+def _bp_tag(label, value):
+    return "{0}_p{1}".format(label, int(abs(Decimal(str(value)))))
+
+
 def recompute(xml_paths, quotes, asset):
-    """Recompute the shared-contract-A figures from raw XML and quotes."""
+    """Recompute the pinned figures from raw XML, quotes and policy."""
     prefix = _prefix(asset)
     found = {key: [] for key in _ELEMENTS}
     for path in xml_paths or []:
@@ -122,19 +152,17 @@ def recompute(xml_paths, quotes, asset):
         result[prefix + "_noi"] = noi
 
     ds_values = found["ds"]
-    if ds_values:
-        result[prefix + "_ds"] = sum(ds_values, Decimal(0))
-    if noi is not None and ds_values:
-        ds = sum(ds_values, Decimal(0))
-        if ds != 0:
-            result[prefix + "_dscr"] = noi / ds
+    ds = sum(ds_values, Decimal(0)) if ds_values else None
+    if ds is not None:
+        result[prefix + "_ds"] = ds
+    if noi is not None and ds:
+        result[prefix + "_dscr"] = noi / ds
 
     valuation_values = found["valuation"]
     if valuation_values:
         result[prefix + "_valuation"] = sum(valuation_values, Decimal(0))
     valuation = result.get(prefix + "_valuation")
-    if found["occupancy"]:
-        result[prefix + "_occupancy"] = found["occupancy"][0]
+    rate = found["rate"][0] if found["rate"] else None
 
     if valuation not in (None, 0):
         if balance is not None:
@@ -144,7 +172,56 @@ def recompute(xml_paths, quotes, asset):
     if balance not in (None, 0) and noi is not None:
         result[prefix + "_debt_yield"] = noi / balance
 
-    for quote_id, quote in (quotes or {}).items():
+    policy = _policy()
+    sens = policy["sensitivity"]
+    years = _decimal(sens["refinance_amortization_years"])
+    cap_rate = result.get(prefix + "_cap_rate")
+    for shock in sens["noi"]:
+        tag = _noi_tag(shock)
+        shocked = noi * (Decimal(1) + _decimal(shock)) if noi is not None else None
+        if shocked is not None and ds:
+            result[prefix + "_sens_" + tag + "_dscr"] = shocked / ds
+        if shocked is not None and cap_rate and balance is not None:
+            result[prefix + "_sens_" + tag + "_ltv"] = balance / (shocked / cap_rate)
+    for shock in sens["cap_rate_bp"]:
+        tag = _bp_tag("cap", shock)
+        if cap_rate is not None:
+            result[prefix + "_sens_" + tag + "_dscr"] = result.get(prefix + "_dscr")
+            shocked = cap_rate + _decimal(shock) / Decimal(10000)
+            if shocked and noi is not None and balance is not None:
+                result[prefix + "_sens_" + tag + "_ltv"] = balance / (noi / shocked)
+    for shock in sens["rate_bp"]:
+        tag = _bp_tag("rate", shock)
+        if rate is not None and balance and noi is not None and years:
+            shocked_rate = rate + _decimal(shock) / Decimal(10000)
+            constant = _constant(shocked_rate, years)
+            if constant:
+                result[prefix + "_sens_" + tag + "_dscr"] = noi / (balance * constant)
+        if valuation not in (None, 0) and balance is not None:
+            result[prefix + "_sens_" + tag + "_ltv"] = balance / valuation
+
+    sizing = policy["sizing"]
+    sizing_dscr = _decimal(sizing["dscr"])
+    sizing_ltv = _decimal(sizing["ltv"])
+    sizing_dy = _decimal(sizing["debt_yield"])
+    for structure, terms in policy["structures"].items():
+        if not re.fullmatch(r"S\d+", structure):
+            continue
+        options = []
+        if noi is not None and rate is not None and sizing_dscr:
+            term_years = _decimal(terms["amortization_years"])
+            if term_years:
+                constant = _constant(rate + _decimal(terms["rate_add"]), term_years)
+                if sizing_dscr * constant:
+                    options.append(noi / (sizing_dscr * constant))
+        if valuation is not None and sizing_ltv:
+            options.append(sizing_ltv * valuation)
+        if noi is not None and sizing_dy:
+            options.append(noi / sizing_dy)
+        if options:
+            result[prefix + "_" + structure + "_amount"] = min(options)
+
+    for quote_id, quote in _quote_map(quotes).items():
         value = _quote_value(quote)
         if value is not None:
             result[quote_id] = value
@@ -153,7 +230,10 @@ def recompute(xml_paths, quotes, asset):
 
 def _tolerance(row_id, value):
     suffix = re.sub(r"^L\d+_", "", row_id)
-    if suffix in _RATIO_SUFFIXES:
+    shock_ratio = suffix.startswith("sens_") and suffix.endswith(
+        ("_dscr", "_ltv")
+    )
+    if suffix in _RATIO_SUFFIXES or shock_ratio:
         return _RATIO_ABS
     return max(_MONEY_MIN, _MONEY_REL * abs(value))
 
@@ -201,16 +281,21 @@ def compare(recomputed, calcs_rows):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("input", help="JSON spec: asset/xml_paths/quotes/calcs_rows")
+    parser.add_argument("input", help="JSON spec: asset/xml_paths|run_dir/quotes/calcs_rows")
     args = parser.parse_args(argv)
     spec = json.loads(Path(args.input).read_text(encoding="utf-8"))
-    recomputed = recompute(
-        spec.get("xml_paths", []), spec.get("quotes", {}), spec.get("asset", "")
-    )
-    diffs = compare(recomputed, spec.get("calcs_rows", []))
+    paths = spec.get("xml_paths")
+    if not paths and spec.get("run_dir"):
+        paths = sorted(
+            str(path)
+            for path in (Path(spec["run_dir"]) / "sources" / "abs").glob("*.xml")
+        )
+    recomputed = recompute(paths, spec.get("quotes", {}), spec.get("asset", ""))
+    calcs = spec.get("calcs_rows", [])
+    diffs = compare(recomputed, calcs)
     payload = {
         "case": "num01",
-        "checked": len(set(recomputed) & set(_values_of(spec.get("calcs_rows", [])))),
+        "checked": len(set(recomputed) & set(_values_of(calcs))),
         "diff_count": len(diffs),
         "fields": [item.split(":", 1)[0] for item in diffs],
         "pass": not diffs,
