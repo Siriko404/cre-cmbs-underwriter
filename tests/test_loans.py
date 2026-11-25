@@ -203,6 +203,8 @@ class LoansTests(unittest.TestCase):
             "originalAmortizationTermNumber": "0",
             "modifiedIndicator": "false",
             "reportPeriodModificationIndicator": "false",
+            "originationDate": "01-01-2020",
+            "originalInterestOnlyTermNumber": "600",
         }
         # all true
         xml = make_xml(base_loan, [{}], asset_number="6")
@@ -213,16 +215,28 @@ class LoansTests(unittest.TestCase):
         usable_note = [r for r in result if r["id"] == "L6_whole_balance_usable"][0]
         self.assertTrue(usable_note.get("usable"))
 
-        # flip interest-only
-        loan = dict(base_loan, interestOnlyIndicator="false")
-        xml = make_xml(loan, [{}], asset_number="6")
-        path, parsed = _parse(xml)
-        asset = parsed["6"]
-        rows = loans.rows_for(path.parent, path.name, "6", asset)
-        result = loans.split("L6", rows, [], CODES, date(2026, 10, 26))
-        usable_note = [r for r in result if r["id"] == "L6_whole_balance_usable"][0]
-        self.assertFalse(usable_note.get("usable"))
-        self.assertIn("the loan is not interest-only", usable_note["text"])
+        flips = [
+            ({"interestOnlyIndicator": "false"}, "the loan is not interest-only"),
+            ({"scheduledPrincipalAmount": "5"}, "scheduled principal is not zero"),
+            ({"scheduledPrincipalBalanceSecuritizationAmount": "99"},
+             "the current balance differs from the securitization balance"),
+            ({"originalAmortizationTermNumber": "360",
+              "originalInterestOnlyTermNumber": "1"},
+             "the interest-only term has expired"),
+            ({"modifiedIndicator": "true"}, "the loan has been modified"),
+            ({"reportPeriodModificationIndicator": "true"},
+             "the loan was modified in the period"),
+        ]
+        for change, reason in flips:
+            loan = dict(base_loan, **change)
+            xml = make_xml(loan, [{}], asset_number="6")
+            path, parsed = _parse(xml)
+            asset = parsed["6"]
+            rows = loans.rows_for(path.parent, path.name, "6", asset)
+            result = loans.split("L6", rows, [], CODES, date(2026, 10, 26))
+            usable_note = [r for r in result if r["id"] == "L6_whole_balance_usable"][0]
+            self.assertFalse(usable_note.get("usable"), change)
+            self.assertIn(reason, usable_note["text"], change)
 
     def test_modified_by_code_only(self):
         xml = make_xml(
@@ -282,6 +296,43 @@ class LoansTests(unittest.TestCase):
         self.assertTrue(class_note["text"].startswith("period"))
         self.assertIn("6 months", class_note["text"])
         self.assertIn("0.5", class_note["text"])
+
+        # ratio 0.8 months 12 -> unclear
+        xml = make_xml(
+            {"totalScheduledPrincipalInterestDueAmount": "100",
+             "mostRecentDebtServiceCoverageCode": "F"},
+            [{"mostRecentNetOperatingIncomeAmount": "1000",
+              "mostRecentDebtServiceAmount": "960",
+              "mostRecentFinancialsStartDate": "01-01-2026",
+              "mostRecentFinancialsEndDate": "12-31-2026",
+              "netOperatingIncomeSecuritizationAmount": "1250"}],
+            asset_number="6",
+        )
+        path, parsed = _parse(xml)
+        asset = parsed["6"]
+        rows = loans.rows_for(path.parent, path.name, "6", asset)
+        result = loans.annualization("L6", rows, Decimal(1))
+        class_note = [r for r in result if r["id"] == "L6_annualization"][0]
+        self.assertTrue(class_note["text"].startswith("unclear"))
+
+        # NOI-basis rule: period_actual requires |r - months/12| <= 0.15 and |r-1| > 0.25
+        # ratio 0.5, months 6 -> |0.5-0.5|=0 <=0.15 and |0.5-1|=0.5>0.25 -> period basis
+        xml = make_xml(
+            {"totalScheduledPrincipalInterestDueAmount": "100",
+             "mostRecentDebtServiceCoverageCode": "F"},
+            [{"mostRecentNetOperatingIncomeAmount": "1000",
+              "mostRecentDebtServiceAmount": "1200",
+              "mostRecentFinancialsStartDate": "01-01-2026",
+              "mostRecentFinancialsEndDate": "06-30-2026",
+              "netOperatingIncomeSecuritizationAmount": "2000"}],
+            asset_number="6",
+        )
+        path, parsed = _parse(xml)
+        asset = parsed["6"]
+        rows = loans.rows_for(path.parent, path.name, "6", asset)
+        result = loans.annualization("L6", rows, Decimal(1))
+        basis = [r for r in result if r["id"] == "L6_noi_basis"][0]
+        self.assertTrue(basis["text"].startswith("period"))
 
 
 if __name__ == "__main__":

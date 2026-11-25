@@ -426,10 +426,13 @@ def aggregate(prefix, rows, codes=None):
         return result
 
     if "full" in description.lower():
-        if not filled:
-            reason = "property NOI missing" if any(
+        if not filled or len(filled) != len(indices):
+            if any(
                 _row_decimal(properties.get(i, {}).get(_NOI)) is None for i in indices
-            ) else "property financials missing"
+            ):
+                reason = "property NOI missing"
+            else:
+                reason = "property financials missing"
             result.extend(_missing_financials(prefix, reason))
             return result
         periods = _periods(properties, indices)
@@ -642,7 +645,7 @@ def _whole_balance_usable(loan, file_date):
     reasons = []
     interest_only = loan.get("interestOnlyIndicator")
     io_raw = interest_only.get("raw_text") if isinstance(interest_only, dict) else interest_only
-    if io_raw is None or str(io_raw).strip().lower() != "true":
+    if parse_bool(str(io_raw).strip() if io_raw is not None else None) is not True:
         reasons.append("the loan is not interest-only")
     principal = _row_decimal(loan.get("scheduledPrincipalAmount"))
     if not _zero_or_none(principal):
@@ -665,11 +668,11 @@ def _whole_balance_usable(loan, file_date):
             reasons.append("the interest-only term has expired")
     modified = loan.get("modifiedIndicator")
     mod_raw = modified.get("raw_text") if isinstance(modified, dict) else modified
-    if mod_raw is not None and str(mod_raw).strip().lower() == "true":
+    if parse_bool(str(mod_raw).strip() if mod_raw is not None else None) is True:
         reasons.append("the loan has been modified")
     period_modified = loan.get("reportPeriodModificationIndicator")
     pm_raw = period_modified.get("raw_text") if isinstance(period_modified, dict) else period_modified
-    if pm_raw is not None and str(pm_raw).strip().lower() == "true":
+    if parse_bool(str(pm_raw).strip() if pm_raw is not None else None) is True:
         reasons.append("the loan was modified in the period")
     return not reasons, reasons
 
@@ -805,7 +808,7 @@ def status(prefix, rows, codes):
     modified = False
     for row in (modified_row, period_modified_row):
         if isinstance(row, dict):
-            if str(row.get("raw_text", "")).strip().lower() == "true":
+            if parse_bool(str(row.get("raw_text", "")).strip()) is True:
                 modified = True
     if isinstance(modification_code_row, dict) and str(modification_code_row.get("raw_text", "")).strip() != "":
         modified = True
