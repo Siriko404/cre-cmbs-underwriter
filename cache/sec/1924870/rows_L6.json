@@ -1,0 +1,102 @@
+{
+  "asset": "6",
+  "mode": "loan",
+  "rows": [
+    {
+      "column": null,
+      "field": "appraisal_date",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L6_appraisal_date",
+      "lines_ref": 8710,
+      "passage_id": "P10",
+      "printed": null,
+      "quote": "6 | Loan | 8, 26 | 1 | 2550 M Street | 6.3% | 1.88 | 1.87 | 8.8% | 8.7% | 132,500,000 | As Is | 10/27/2021 | 65.5%",
+      "scale": null,
+      "value": null
+    },
+    {
+      "column": null,
+      "field": "appraised_value",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L6_appraised_value",
+      "lines_ref": 8710,
+      "passage_id": "P10",
+      "printed": "132,500,000",
+      "quote": "6 | Loan | 8, 26 | 1 | 2550 M Street | 6.3% | 1.88 | 1.87 | 8.8% | 8.7% | 132,500,000 | As Is | 10/27/2021 | 65.5%",
+      "scale": 1,
+      "value": 132500000
+    },
+    {
+      "column": null,
+      "field": "dscr_uw_ps",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L6_dscr_uw_ps",
+      "lines_ref": 8710,
+      "passage_id": "P10",
+      "printed": "1.88",
+      "quote": "6 | Loan | 8, 26 | 1 | 2550 M Street | 6.3% | 1.88 | 1.87 | 8.8% | 8.7% | 132,500,000 | As Is | 10/27/2021 | 65.5%",
+      "scale": 1,
+      "value": 1.88
+    },
+    {
+      "column": null,
+      "field": "largest_tenant_ps",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L6_largest_tenant_ps",
+      "lines_ref": 8816,
+      "passage_id": "P11",
+      "printed": null,
+      "quote": "6 | Loan | 8, 26 | 1 | 2550 M Street | 6.3% | 65.5% | 100.0% | 6/6/2022 | Yes | Squire Patton Boggs (US) LLP | 207,081",
+      "scale": null,
+      "value": null
+    },
+    {
+      "column": "Engineering Report Date",
+      "field": "pca",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L6_pca",
+      "lines_ref": 9240,
+      "passage_id": "P15",
+      "printed": null,
+      "quote": "6 | Loan | 8, 26 | 1 | 2550 M Street | 6.3% | NAP | 11/8/2021 | NAP | 11/19/2021 | NAP | NAP | No | Leasehold",
+      "scale": null,
+      "value": null
+    },
+    {
+      "column": "Environmental Phase I Report Date",
+      "field": "phase1",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L6_phase1",
+      "lines_ref": 9240,
+      "passage_id": "P15",
+      "printed": null,
+      "quote": "6 | Loan | 8, 26 | 1 | 2550 M Street | 6.3% | NAP | 11/8/2021 | NAP | 11/19/2021 | NAP | NAP | No | Leasehold",
+      "scale": null,
+      "value": null
+    },
+    {
+      "column": null,
+      "field": "sponsor",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L6_sponsor",
+      "lines_ref": 10285,
+      "passage_id": "P25",
+      "printed": null,
+      "quote": "6 | Loan | 8, 26 | 1 | 2550 M Street | 6.3% | Jayaprasad Vejendla and Rohit Kumar | Jayaprasad Vejendla and Rohit Kumar",
+      "scale": null,
+      "value": null
+    },
+    {
+      "column": null,
+      "field": "whole_cutoff_balance",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L6_whole_cutoff_balance",
+      "lines_ref": 9970,
+      "passage_id": "P22",
+      "printed": "86,800,000",
+      "quote": "6 | Loan | 8, 26 | 1 | 2550 M Street | 6.3% | 86,800,000 | 337,354.63 | 65.5% | 1.87 | 8.8% | NAP | NAP",
+      "scale": 1,
+      "value": 86800000
+    }
+  ]
+}

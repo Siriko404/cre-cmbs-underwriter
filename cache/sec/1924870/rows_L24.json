@@ -1,0 +1,102 @@
+{
+  "asset": 24,
+  "mode": "loan",
+  "rows": [
+    {
+      "column": null,
+      "field": "whole_original_balance",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L24_whole_original_balance",
+      "lines_ref": 8053,
+      "passage_id": "P3",
+      "printed": "9,170,000",
+      "quote": "Valcour Industrial | 1.4% | 490,000 | SF | 18.71 | 9,170,000 | 9,170,000 | 8,526,868 | 5.55000% | 0.01775%",
+      "scale": 1,
+      "value": 9170000
+    },
+    {
+      "column": null,
+      "field": "dscr_uw_ps",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L24_dscr_uw_ps",
+      "lines_ref": 8787,
+      "passage_id": "P10",
+      "printed": "1.85",
+      "quote": "Valcour Industrial | 1.4% | 1.85 | 1.58 | 12.7% | 10.8% | 13,100,000 | As Is | 1/25/2022 | 70.0%",
+      "scale": 1,
+      "value": 1.85
+    },
+    {
+      "column": null,
+      "field": "appraised_value",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L24_appraised_value",
+      "lines_ref": 8787,
+      "passage_id": "P10",
+      "printed": "13,100,000",
+      "quote": "Valcour Industrial | 1.4% | 1.85 | 1.58 | 12.7% | 10.8% | 13,100,000 | As Is | 1/25/2022 | 70.0%",
+      "scale": 1,
+      "value": 13100000
+    },
+    {
+      "column": null,
+      "field": "appraisal_date",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L24_appraisal_date",
+      "lines_ref": 8787,
+      "passage_id": "P10",
+      "printed": null,
+      "quote": "Valcour Industrial | 1.4% | 1.85 | 1.58 | 12.7% | 10.8% | 13,100,000 | As Is | 1/25/2022 | 70.0%",
+      "scale": null,
+      "value": null
+    },
+    {
+      "column": "Environmental Phase I Report Date",
+      "field": "phase1",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L24_phase1",
+      "lines_ref": 9317,
+      "passage_id": "P15",
+      "printed": null,
+      "quote": "Valcour Industrial | 1.4% | NAP | 2/18/2022 | NAP | 2/18/2022 | NAP | NAP | No | Fee",
+      "scale": null,
+      "value": null
+    },
+    {
+      "column": "Engineering Report Date",
+      "field": "pca",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L24_pca",
+      "lines_ref": 9317,
+      "passage_id": "P15",
+      "printed": null,
+      "quote": "Valcour Industrial | 1.4% | NAP | 2/18/2022 | NAP | 2/18/2022 | NAP | NAP | No | Fee",
+      "scale": null,
+      "value": null
+    },
+    {
+      "column": null,
+      "field": "sponsor",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L24_sponsor",
+      "lines_ref": 10362,
+      "passage_id": "P25",
+      "printed": null,
+      "quote": "Valcour Industrial | 1.4% | Michael J. Roberts and Thomas E. Roberts | Michael J. Roberts and Thomas E. Roberts",
+      "scale": null,
+      "value": null
+    },
+    {
+      "column": null,
+      "field": "largest_tenant_ps",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L24_largest_tenant_ps",
+      "lines_ref": 8893,
+      "passage_id": "P11",
+      "printed": null,
+      "quote": "Valcour Industrial | 1.4% | 65.1% | 100.0% | 3/2/2022 | No | Schroeder & Tremayne, Inc. | 296,123",
+      "scale": null,
+      "value": null
+    }
+  ]
+}

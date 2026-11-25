@@ -22,7 +22,17 @@
     "sec/1924870/0001888524-26-017330.xml": "7828557caeeb243aea2c1fd6a02d329aff8f53accf7845817acf77b2c6809c65",
     "sec/1924870/0001888524-26-019083.xml": "3a2327197cd71cecba176bf3c1f9e64b013b0ff80b9bbce2c8cc28e93fc846e7",
     "sec/1924870/lines.txt": "a47f772ed6aea138b5cd4f10939194966fbf184986763c5d1e4fba06aaf129b7",
-    "sec/1924870/prospectus.html": "3ba94591a6ba9aed42f8ec27e4670d7052d14a93949d92ef41b351dfcb170a2e"
+    "sec/1924870/prospectus.html": "3ba94591a6ba9aed42f8ec27e4670d7052d14a93949d92ef41b351dfcb170a2e",
+    "sec/1924870/rows_L11.json": "f21e988afd54cf5e8697cb6de92aaf55e1e07c56c6f61ab2b45f090732ebd823",
+    "sec/1924870/rows_L13.json": "ac170ee528f5a80a83dc9012423242a22eeba078d46ad43ccba8e39a190079fa",
+    "sec/1924870/rows_L20.json": "4a2aaff815e91909a2afe50904d1387d2d7f46580885635ef9dc34d85869435e",
+    "sec/1924870/rows_L23.json": "0931777c6ad6c184e2dca2eebf97db3330fe082a25c5ad34206c71b6cfcd3190",
+    "sec/1924870/rows_L24.json": "c3300e1872ab17b3a5549d608f5b2dfb9407dcc922ef4c8a50c48fb9025d6320",
+    "sec/1924870/rows_L28.json": "101a6cf4450045010b939810fae2828aef31e02073bec8de32818212d7cf4f9d",
+    "sec/1924870/rows_L29.json": "1307ca79879c6e576866129e5b369fe07894065eb0ac744edb804c15aa4231cf",
+    "sec/1924870/rows_L30.json": "6b33445e33183e56a415efe7615b85b80ba4a891812b839c875e232bf44dfe71",
+    "sec/1924870/rows_L6.json": "8db3bf67afb65f2b35382be9fd938bfa16946cef8f1e3fb59c00e51dedc46113",
+    "sec/1924870/rows_L7.json": "8664ad3adfb35705358aaa16f90f15e2d760ef2a7c6192e66d246b0dbf115248"
   },
   "trusts": {
     "1924870": {
@@ -51,7 +61,18 @@
       "prospectus": "sec/1924870/prospectus.html",
       "prospectus_filing_date": "2022-06-21",
       "prospectus_lines": "sec/1924870/lines.txt",
-      "rows": {}
+      "rows": {
+        "11": "sec/1924870/rows_L11.json",
+        "13": "sec/1924870/rows_L13.json",
+        "20": "sec/1924870/rows_L20.json",
+        "23": "sec/1924870/rows_L23.json",
+        "24": "sec/1924870/rows_L24.json",
+        "28": "sec/1924870/rows_L28.json",
+        "29": "sec/1924870/rows_L29.json",
+        "30": "sec/1924870/rows_L30.json",
+        "6": "sec/1924870/rows_L6.json",
+        "7": "sec/1924870/rows_L7.json"
+      }
     }
   }
 }

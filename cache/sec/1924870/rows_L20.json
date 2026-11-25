@@ -1,0 +1,90 @@
+{
+  "asset": 20,
+  "mode": "loan",
+  "rows": [
+    {
+      "column": null,
+      "field": "dscr_uw_ps",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L20_dscr_uw_ps",
+      "lines_ref": 8775,
+      "passage_id": "P10",
+      "printed": "2.12",
+      "quote": "20 | Loan | 43, 44 | 1 | Arcadia Metro Center | 1.7% | 2.12 | 2.03 | 11.7% | 11.2% | 19,800,000 | As Is | 3/8/2022 | 54.8%",
+      "scale": 1,
+      "value": 2.12
+    },
+    {
+      "column": null,
+      "field": "appraised_value",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L20_appraised_value",
+      "lines_ref": 8775,
+      "passage_id": "P10",
+      "printed": "19,800,000",
+      "quote": "20 | Loan | 43, 44 | 1 | Arcadia Metro Center | 1.7% | 2.12 | 2.03 | 11.7% | 11.2% | 19,800,000 | As Is | 3/8/2022 | 54.8%",
+      "scale": 1,
+      "value": 19800000
+    },
+    {
+      "column": null,
+      "field": "appraisal_date",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L20_appraisal_date",
+      "lines_ref": 8775,
+      "passage_id": "P10",
+      "printed": null,
+      "quote": "20 | Loan | 43, 44 | 1 | Arcadia Metro Center | 1.7% | 2.12 | 2.03 | 11.7% | 11.2% | 19,800,000 | As Is | 3/8/2022 | 54.8%",
+      "scale": null,
+      "value": null
+    },
+    {
+      "column": "Environmental Phase I Report Date",
+      "field": "phase1",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L20_phase1",
+      "lines_ref": 9305,
+      "passage_id": "P15",
+      "printed": null,
+      "quote": "20 | Loan | 43, 44 | 1 | Arcadia Metro Center | 1.7% | 12/31/2022 | 3/10/2022 | NAP | 3/11/2022 | 3/11/2022 | 15% | No | Fee",
+      "scale": null,
+      "value": null
+    },
+    {
+      "column": "Engineering Report Date",
+      "field": "pca",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L20_pca",
+      "lines_ref": 9305,
+      "passage_id": "P15",
+      "printed": null,
+      "quote": "20 | Loan | 43, 44 | 1 | Arcadia Metro Center | 1.7% | 12/31/2022 | 3/10/2022 | NAP | 3/11/2022 | 3/11/2022 | 15% | No | Fee",
+      "scale": null,
+      "value": null
+    },
+    {
+      "column": null,
+      "field": "sponsor",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L20_sponsor",
+      "lines_ref": 10350,
+      "passage_id": "P25",
+      "printed": null,
+      "quote": "20 | Loan | 43, 44 | 1 | Arcadia Metro Center | 1.7% | Jung S. Ha, Kyung M. Ha and Jaekyong Lawrence Han | Jung S. Ha, Kyung M. Ha and Jaekyong Lawrence Han",
+      "scale": null,
+      "value": null
+    },
+    {
+      "column": null,
+      "field": "largest_tenant_ps",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L20_largest_tenant_ps",
+      "lines_ref": 8881,
+      "passage_id": "P11",
+      "printed": null,
+      "quote": "20 | Loan | 43, 44 | 1 | Arcadia Metro Center | 1.7% | 54.8% | 89.5% | 4/18/2022 | No | American Plus Bank, N.A | 8,459",
+      "scale": null,
+      "value": null
+    }
+  ]
+}

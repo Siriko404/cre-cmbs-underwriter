@@ -1,0 +1,78 @@
+{
+  "asset": "29",
+  "mode": "loan",
+  "rows": [
+    {
+      "column": null,
+      "field": "appraised_value",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L29_appraised_value",
+      "lines_ref": 8798,
+      "passage_id": "P10",
+      "printed": "10,100,000",
+      "quote": "29 | Loan |  | 1 | Huntley Park Industrial | 0.9% | 1.77 | 1.67 | 10.2% | 9.6% | 10,100,000 | As Is | 2/1/2022 | 55.2%",
+      "scale": 1,
+      "value": 10100000
+    },
+    {
+      "column": null,
+      "field": "appraisal_date",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L29_appraisal_date",
+      "lines_ref": 8798,
+      "passage_id": "P10",
+      "printed": null,
+      "quote": "29 | Loan |  | 1 | Huntley Park Industrial | 0.9% | 1.77 | 1.67 | 10.2% | 9.6% | 10,100,000 | As Is | 2/1/2022 | 55.2%",
+      "scale": null,
+      "value": null
+    },
+    {
+      "column": "Environmental Phase I Report Date",
+      "field": "phase1",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L29_phase1",
+      "lines_ref": 9328,
+      "passage_id": "P15",
+      "printed": null,
+      "quote": "29 | Loan |  | 1 | Huntley Park Industrial | 0.9% | 7/1/2025 | 3/9/2022 | NAP | 3/8/2022 | NAP | NAP | No | Fee",
+      "scale": null,
+      "value": null
+    },
+    {
+      "column": "Engineering Report Date",
+      "field": "pca",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L29_pca",
+      "lines_ref": 9328,
+      "passage_id": "P15",
+      "printed": null,
+      "quote": "29 | Loan |  | 1 | Huntley Park Industrial | 0.9% | 7/1/2025 | 3/9/2022 | NAP | 3/8/2022 | NAP | NAP | No | Fee",
+      "scale": null,
+      "value": null
+    },
+    {
+      "column": null,
+      "field": "sponsor",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L29_sponsor",
+      "lines_ref": 10372,
+      "passage_id": "P25",
+      "printed": null,
+      "quote": "29 | Loan |  | 1 | Huntley Park Industrial | 0.9% | Abhishek Mathur and Brian C. Adams | Abhishek Mathur and Brian C. Adams",
+      "scale": null,
+      "value": null
+    },
+    {
+      "column": null,
+      "field": "largest_tenant_ps",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L29_largest_tenant_ps",
+      "lines_ref": 8904,
+      "passage_id": "P11",
+      "printed": null,
+      "quote": "29 | Loan |  | 1 | Huntley Park Industrial | 0.9% | 55.2% | 100.0% | 2/1/2022 | No | Department of Revenue (FL) | 26,744",
+      "scale": null,
+      "value": null
+    }
+  ]
+}
