@@ -1,0 +1,66 @@
+{
+  "asset": "11",
+  "mode": "loan",
+  "rows": [
+    {
+      "column": null,
+      "field": "whole_original_balance",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L11_whole_original_balance",
+      "lines_ref": 8015,
+      "passage_id": "P3",
+      "printed": "21,312,616",
+      "quote": "11 | Loan | 38, 39 | 5 | Rivercrest Retail Portfolio I | 3.4% | 156,023 | SF | 136.60 | 21,312,616 | 21,312,616 | 21,312,616 | 5.70000% | 0.01775%",
+      "scale": 1,
+      "value": 21312616
+    },
+    {
+      "column": null,
+      "field": "dscr_uw_ps",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L11_dscr_uw_ps",
+      "lines_ref": 8749,
+      "passage_id": "P10",
+      "printed": "1.78",
+      "quote": "11 | Loan | 38, 39 | 5 | Rivercrest Retail Portfolio I | 3.4% | 1.78 | 1.72 | 10.3% | 9.9% | 33,100,000 | As Is Portfolio | 5/11/2022 | 64.4%",
+      "scale": 1,
+      "value": 1.78
+    },
+    {
+      "column": null,
+      "field": "appraised_value",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L11_appraised_value",
+      "lines_ref": 8749,
+      "passage_id": "P10",
+      "printed": "33,100,000",
+      "quote": "11 | Loan | 38, 39 | 5 | Rivercrest Retail Portfolio I | 3.4% | 1.78 | 1.72 | 10.3% | 9.9% | 33,100,000 | As Is Portfolio | 5/11/2022 | 64.4%",
+      "scale": 1,
+      "value": 33100000
+    },
+    {
+      "column": null,
+      "field": "appraisal_date",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L11_appraisal_date",
+      "lines_ref": 8749,
+      "passage_id": "P10",
+      "printed": null,
+      "quote": "11 | Loan | 38, 39 | 5 | Rivercrest Retail Portfolio I | 3.4% | 1.78 | 1.72 | 10.3% | 9.9% | 33,100,000 | As Is Portfolio | 5/11/2022 | 64.4%",
+      "scale": null,
+      "value": null
+    },
+    {
+      "column": null,
+      "field": "sponsor",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L11_sponsor",
+      "lines_ref": 10324,
+      "passage_id": "P25",
+      "printed": null,
+      "quote": "11 | Loan | 38, 39 | 5 | Rivercrest Retail Portfolio I | 3.4% | Stanley Werb and Jonathan S. Gaines | Stanley Werb and Jonathan S. Gaines",
+      "scale": null,
+      "value": null
+    }
+  ]
+}

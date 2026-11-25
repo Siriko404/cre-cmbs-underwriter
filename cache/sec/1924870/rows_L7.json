@@ -1,0 +1,90 @@
+{
+  "asset": 7,
+  "mode": "loan",
+  "rows": [
+    {
+      "column": null,
+      "field": "whole_cutoff_balance",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L7_whole_cutoff_balance",
+      "lines_ref": 9971,
+      "passage_id": "P22",
+      "printed": "210,000,000",
+      "quote": "7 | Loan | 8, 27, 28, 29, 30 | 1 | Bell Works | 6.3% | 210,000,000 | 906,670.14 | 62.6% | 1.68 | 9.4% | NAP | NAP",
+      "scale": 1,
+      "value": 210000000
+    },
+    {
+      "column": null,
+      "field": "appraised_value",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L7_appraised_value",
+      "lines_ref": 8711,
+      "passage_id": "P10",
+      "printed": "335,200,000",
+      "quote": "7 | Loan | 8, 27, 28, 29, 30 | 1 | Bell Works | 6.3% | 1.82 | 1.68 | 9.4% | 8.7% | 335,200,000 | As Is | 1/31/2022 | 62.6%",
+      "scale": 1,
+      "value": 335200000
+    },
+    {
+      "column": null,
+      "field": "appraisal_date",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L7_appraisal_date",
+      "lines_ref": 8711,
+      "passage_id": "P10",
+      "printed": null,
+      "quote": "7 | Loan | 8, 27, 28, 29, 30 | 1 | Bell Works | 6.3% | 1.82 | 1.68 | 9.4% | 8.7% | 335,200,000 | As Is | 1/31/2022 | 62.6%",
+      "scale": null,
+      "value": null
+    },
+    {
+      "column": "Environmental Phase I Report Date",
+      "field": "phase1",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L7_phase1",
+      "lines_ref": 9241,
+      "passage_id": "P15",
+      "printed": null,
+      "quote": "7 | Loan | 8, 27, 28, 29, 30 | 1 | Bell Works | 6.3% | 9/30/2033 | 2/14/2022 | NAP | 2/14/2022 | NAP | NAP | No | Fee",
+      "scale": null,
+      "value": null
+    },
+    {
+      "column": "Engineering Report Date",
+      "field": "pca",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L7_pca",
+      "lines_ref": 9241,
+      "passage_id": "P15",
+      "printed": null,
+      "quote": "7 | Loan | 8, 27, 28, 29, 30 | 1 | Bell Works | 6.3% | 9/30/2033 | 2/14/2022 | NAP | 2/14/2022 | NAP | NAP | No | Fee",
+      "scale": null,
+      "value": null
+    },
+    {
+      "column": null,
+      "field": "sponsor",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L7_sponsor",
+      "lines_ref": 10286,
+      "passage_id": "P25",
+      "printed": null,
+      "quote": "7 | Loan | 8, 27, 28, 29, 30 | 1 | Bell Works | 6.3% | Ralph Zucker and Jozef Straus | Ralph Zucker and Jozef Straus",
+      "scale": null,
+      "value": null
+    },
+    {
+      "column": null,
+      "field": "largest_tenant_ps",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L7_largest_tenant_ps",
+      "lines_ref": 8817,
+      "passage_id": "P11",
+      "printed": null,
+      "quote": "7 | Loan | 8, 27, 28, 29, 30 | 1 | Bell Works | 6.3% | 62.6% | 90.5% | 2/1/2022 | No | iCIMS, Inc. | 331,378",
+      "scale": null,
+      "value": null
+    }
+  ]
+}

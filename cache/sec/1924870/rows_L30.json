@@ -1,0 +1,90 @@
+{
+  "asset": "30",
+  "mode": "loan",
+  "rows": [
+    {
+      "column": null,
+      "field": "dscr_uw_ps",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L30_dscr_uw_ps",
+      "lines_ref": 8799,
+      "passage_id": "P10",
+      "printed": "2.03",
+      "quote": "30 | Loan | 47, 64 | 1 | 9615 Spring Green Boulevard | 0.6% | 2.03 | 1.91 | 10.8% | 10.2% | 6,100,000 | As Is | 3/9/2022 | 59.0%",
+      "scale": 1,
+      "value": 2.03
+    },
+    {
+      "column": null,
+      "field": "appraised_value",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L30_appraised_value",
+      "lines_ref": 8799,
+      "passage_id": "P10",
+      "printed": "6,100,000",
+      "quote": "30 | Loan | 47, 64 | 1 | 9615 Spring Green Boulevard | 0.6% | 2.03 | 1.91 | 10.8% | 10.2% | 6,100,000 | As Is | 3/9/2022 | 59.0%",
+      "scale": 1,
+      "value": 6100000
+    },
+    {
+      "column": null,
+      "field": "appraisal_date",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L30_appraisal_date",
+      "lines_ref": 8799,
+      "passage_id": "P10",
+      "printed": null,
+      "quote": "30 | Loan | 47, 64 | 1 | 9615 Spring Green Boulevard | 0.6% | 2.03 | 1.91 | 10.8% | 10.2% | 6,100,000 | As Is | 3/9/2022 | 59.0%",
+      "scale": null,
+      "value": null
+    },
+    {
+      "column": "Environmental Phase I Report Date",
+      "field": "phase1",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L30_phase1",
+      "lines_ref": 9329,
+      "passage_id": "P15",
+      "printed": null,
+      "quote": "30 | Loan | 47, 64 | 1 | 9615 Spring Green Boulevard | 0.6% | 11/30/2026 | 3/16/2022 | NAP | 3/16/2022 | NAP | NAP | No | Fee",
+      "scale": null,
+      "value": null
+    },
+    {
+      "column": "Engineering Report Date",
+      "field": "pca",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L30_pca",
+      "lines_ref": 9329,
+      "passage_id": "P15",
+      "printed": null,
+      "quote": "30 | Loan | 47, 64 | 1 | 9615 Spring Green Boulevard | 0.6% | 11/30/2026 | 3/16/2022 | NAP | 3/16/2022 | NAP | NAP | No | Fee",
+      "scale": null,
+      "value": null
+    },
+    {
+      "column": null,
+      "field": "sponsor",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L30_sponsor",
+      "lines_ref": 10373,
+      "passage_id": "P25",
+      "printed": null,
+      "quote": "30 | Loan | 47, 64 | 1 | 9615 Spring Green Boulevard | 0.6% | Richard Neil Rainer and Clayton Lee McDaniel | Richard Neil Rainer and Clayton Lee McDaniel",
+      "scale": null,
+      "value": null
+    },
+    {
+      "column": null,
+      "field": "largest_tenant_ps",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L30_largest_tenant_ps",
+      "lines_ref": 8905,
+      "passage_id": "P11",
+      "printed": null,
+      "quote": "30 | Loan | 47, 64 | 1 | 9615 Spring Green Boulevard | 0.6% | 59.0% | 100.0% | 3/1/2022 | No | Chicken Salad Chick | 2,800",
+      "scale": null,
+      "value": null
+    }
+  ]
+}

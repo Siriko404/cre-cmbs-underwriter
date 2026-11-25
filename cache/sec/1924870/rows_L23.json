@@ -1,0 +1,54 @@
+{
+  "asset": 23,
+  "mode": "loan",
+  "rows": [
+    {
+      "column": null,
+      "field": "whole_original_balance",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L23_whole_original_balance",
+      "lines_ref": 8047,
+      "passage_id": "P3",
+      "printed": "9,250,000",
+      "quote": "23 | Loan | 45, 48 | 5 | Hodge LA MHP Portfolio | 1.5% | 312 | Pads | 29,647.44 | 9,250,000 | 9,250,000 | 9,250,000 | 5.76000% | 0.01775%",
+      "scale": 1,
+      "value": 9250000
+    },
+    {
+      "column": null,
+      "field": "dscr_uw_ps",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L23_dscr_uw_ps",
+      "lines_ref": 8781,
+      "passage_id": "P10",
+      "printed": "1.84",
+      "quote": "23 | Loan | 45, 48 | 5 | Hodge LA MHP Portfolio | 1.5% | 1.84 | 1.81 | 10.8% | 10.6% | 17,610,000 | As Is | Various | 52.5%",
+      "scale": 1,
+      "value": 1.84
+    },
+    {
+      "column": null,
+      "field": "appraised_value",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L23_appraised_value",
+      "lines_ref": 8781,
+      "passage_id": "P10",
+      "printed": "17,610,000",
+      "quote": "23 | Loan | 45, 48 | 5 | Hodge LA MHP Portfolio | 1.5% | 1.84 | 1.81 | 10.8% | 10.6% | 17,610,000 | As Is | Various | 52.5%",
+      "scale": 1,
+      "value": 17610000
+    },
+    {
+      "column": null,
+      "field": "sponsor",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L23_sponsor",
+      "lines_ref": 10356,
+      "passage_id": "P25",
+      "printed": null,
+      "quote": "23 | Loan | 45, 48 | 5 | Hodge LA MHP Portfolio | 1.5% | Kris A. Hodges and Michael Hyatt | Kris A. Hodges and Michael Hyatt",
+      "scale": null,
+      "value": null
+    }
+  ]
+}

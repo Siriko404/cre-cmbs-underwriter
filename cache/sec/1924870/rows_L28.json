@@ -1,0 +1,42 @@
+{
+  "asset": "28",
+  "mode": "loan",
+  "rows": [
+    {
+      "column": null,
+      "field": "dscr_uw_ps",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L28_dscr_uw_ps",
+      "lines_ref": 8795,
+      "passage_id": "P10",
+      "printed": "1.66",
+      "quote": "28 | Loan | 63 | 2 | 1267 1st Avenue & 4334 Katonah Avenue | 1.1% | 1.66 | 1.59 | 9.5% | 9.1% | 12,150,000 | As Is | Various | 59.7%",
+      "scale": 1,
+      "value": 1.66
+    },
+    {
+      "column": null,
+      "field": "appraised_value",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L28_appraised_value",
+      "lines_ref": 8795,
+      "passage_id": "P10",
+      "printed": "12,150,000",
+      "quote": "28 | Loan | 63 | 2 | 1267 1st Avenue & 4334 Katonah Avenue | 1.1% | 1.66 | 1.59 | 9.5% | 9.1% | 12,150,000 | As Is | Various | 59.7%",
+      "scale": 1,
+      "value": 12150000
+    },
+    {
+      "column": null,
+      "field": "sponsor",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L28_sponsor",
+      "lines_ref": 10369,
+      "passage_id": "P25",
+      "printed": null,
+      "quote": "28 | Loan | 63 | 2 | 1267 1st Avenue & 4334 Katonah Avenue | 1.1% | David Massey and Noreen Fleming | David Massey and Noreen Fleming",
+      "scale": null,
+      "value": null
+    }
+  ]
+}

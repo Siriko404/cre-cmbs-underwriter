@@ -1,0 +1,90 @@
+{
+  "asset": 13,
+  "mode": "loan",
+  "rows": [
+    {
+      "column": null,
+      "field": "whole_original_balance",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L13_whole_original_balance",
+      "lines_ref": 8026,
+      "passage_id": "P3",
+      "printed": "18,725,000",
+      "quote": "13 | Loan |  | 1 | League City Storage | 3.0% | 433,796 | SF | 43.17 | 18,725,000 | 18,725,000 | 18,725,000 | 5.08500% | 0.01775%",
+      "scale": 1,
+      "value": 18725000
+    },
+    {
+      "column": null,
+      "field": "dscr_uw_ps",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L13_dscr_uw_ps",
+      "lines_ref": 8760,
+      "passage_id": "P10",
+      "printed": "1.76",
+      "quote": "13 | Loan |  | 1 | League City Storage | 3.0% | 1.76 | 1.74 | 9.1% | 9.0% | 30,700,000 | As Is | 2/27/2022 | 61.0%",
+      "scale": 1,
+      "value": 1.76
+    },
+    {
+      "column": null,
+      "field": "appraised_value",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L13_appraised_value",
+      "lines_ref": 8760,
+      "passage_id": "P10",
+      "printed": "30,700,000",
+      "quote": "13 | Loan |  | 1 | League City Storage | 3.0% | 1.76 | 1.74 | 9.1% | 9.0% | 30,700,000 | As Is | 2/27/2022 | 61.0%",
+      "scale": 1,
+      "value": 30700000
+    },
+    {
+      "column": null,
+      "field": "appraisal_date",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L13_appraisal_date",
+      "lines_ref": 8760,
+      "passage_id": "P10",
+      "printed": null,
+      "quote": "13 | Loan |  | 1 | League City Storage | 3.0% | 1.76 | 1.74 | 9.1% | 9.0% | 30,700,000 | As Is | 2/27/2022 | 61.0%",
+      "scale": null,
+      "value": null
+    },
+    {
+      "column": "Environmental Phase I Report Date",
+      "field": "phase1",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L13_phase1",
+      "lines_ref": 9290,
+      "passage_id": "P15",
+      "printed": null,
+      "quote": "13 | Loan |  | 1 | League City Storage | 3.0% | NAP | 3/4/2022 | NAP | 3/4/2022 | NAP | NAP | No | Fee",
+      "scale": null,
+      "value": null
+    },
+    {
+      "column": "Engineering Report Date",
+      "field": "pca",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L13_pca",
+      "lines_ref": 9290,
+      "passage_id": "P15",
+      "printed": null,
+      "quote": "13 | Loan |  | 1 | League City Storage | 3.0% | NAP | 3/4/2022 | NAP | 3/4/2022 | NAP | NAP | No | Fee",
+      "scale": null,
+      "value": null
+    },
+    {
+      "column": null,
+      "field": "sponsor",
+      "file": "sources/prospectus/lines.txt",
+      "id": "L13_sponsor",
+      "lines_ref": 10335,
+      "passage_id": "P25",
+      "printed": null,
+      "quote": "13 | Loan |  | 1 | League City Storage | 3.0% | William E. Bellomy | William E. Bellomy",
+      "scale": null,
+      "value": null
+    }
+  ]
+}
