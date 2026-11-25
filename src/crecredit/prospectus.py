@@ -18,6 +18,7 @@ _LOAN_ANY = re.compile(
     r"^(?:LOAN|Loan)\s+(?:#|No\.)\s*(\d+)\b", re.IGNORECASE
 )
 _ANNEX = re.compile(r"^(ANNEX|Annex) A\b", re.IGNORECASE)
+_ANNEX_NEXT = re.compile(r"^(ANNEX|Annex) [B-Z]\b", re.IGNORECASE)
 _HEADER_LABEL = re.compile(
     r"^(?:(?:mortgage\s+)?loan\s*)?"
     r"(?:#|no\.?|number|id(?:\s+(?:#|no\.?|number))?)$",
@@ -149,12 +150,14 @@ def _first_cell(line: str) -> str:
     return line.split(" | ", 1)[0].strip()
 
 
+def is_header_label(cell: str) -> bool:
+    """Return True when a cell is an annex-table loan-id header label."""
+    return _HEADER_LABEL.match(cell.strip()) is not None
+
+
 def _is_header_line(line: str) -> bool:
-    return (
-        _is_row(line)
-        and len(line.split(" | ")) >= 5
-        and _HEADER_LABEL.match(_first_cell(line)) is not None
-    )
+    cells = line.split(" | ")
+    return _is_row(line) and len(cells) >= 5 and is_header_label(cells[0])
 
 
 def _annex_header_index(lines: list[str]) -> int | None:
@@ -169,17 +172,18 @@ def _annex_header_index(lines: list[str]) -> int | None:
     return candidates[-1] if candidates else None
 
 
-def _annex_table_end(lines: list[str], header: int) -> int:
-    i = header + 1
-    while i < len(lines):
-        if _is_row(lines[i]):
-            i += 1
-            continue
-        if i + 1 < len(lines) and _is_header_line(lines[i + 1]):
-            i += 2
-            continue
-        break
-    return i
+def _annex_headers(lines: list[str]) -> tuple[list[int], int]:
+    first = _annex_header_index(lines)
+    if first is None:
+        return [], len(lines)
+    end = next(
+        (
+            i for i in range(first + 1, len(lines))
+            if _ANNEX_NEXT.match(lines[i])
+        ),
+        len(lines),
+    )
+    return [i for i in range(first, end) if _is_header_line(lines[i])], end
 
 
 def _summary_indices(
@@ -203,24 +207,20 @@ def _summary_indices(
     return list(range(start, end))
 
 
-def _annex_indices(
-    lines: list[str], number: str, header: int | None
+def _chunk_indices(
+    lines: list[str], header: int, stop: int, number: str
 ) -> list[int] | None:
-    if header is None:
-        return None
-    table_end = _annex_table_end(lines, header)
-    own = next(
-        (
-            i
-            for i in range(header + 1, table_end)
-            if _is_row(lines[i]) and _first_cell(lines[i]) == number
-        ),
-        None,
-    )
+    own = None
+    i = header + 1
+    while i < stop and _is_row(lines[i]):
+        if _first_cell(lines[i]) == number:
+            own = i
+            break
+        i += 1
     if own is None:
         return None
     indices = [header, own]
-    for i in range(own + 1, table_end):
+    for i in range(own + 1, stop):
         if _is_row(lines[i]) and _first_cell(lines[i]) == "":
             indices.append(i)
         else:
@@ -303,17 +303,24 @@ def cut(
         blocks.append(rendered)
         used += len(rendered)
 
-    header = _annex_header_index(lines)
-    summary = _summary_indices(lines, number, header)
+    headers, annex_end = _annex_headers(lines)
+    summary = _summary_indices(
+        lines, number, headers[0] if headers else None
+    )
     if summary is None:
         blocks.append("no summary section found for loan {0}\n".format(number))
     else:
         add(summary)
 
-    annex = _annex_indices(lines, number, header)
-    if annex is None:
-        blocks.append("no annex row found for loan {0}\n".format(number))
-    else:
+    found = False
+    for position, header in enumerate(headers):
+        stop = headers[position + 1] if position + 1 < len(headers) else annex_end
+        annex = _chunk_indices(lines, header, stop, number)
+        if annex is None:
+            continue
         add(annex)
+        found = True
+    if not found:
+        blocks.append("no annex row found for loan {0}\n".format(number))
 
     return "".join(blocks)
