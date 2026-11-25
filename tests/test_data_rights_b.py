@@ -94,6 +94,8 @@ def _first_sheet_a1(path):
             xml = zf.read(sheet_names[0]).decode("utf-8", "ignore")
             m = re.search(r'<c r="A1"(?:\s[^>]*)?>(.*?)</c>', xml, re.S)
             if not m:
+                m = re.search(r'<c r="A[1-5]"(?:\s[^>]*)?>(.*?)</c>', xml, re.S)
+            if not m:
                 return ""
             cell = m.group(1)
             tag = m.group(0)
@@ -301,6 +303,17 @@ class DataRightsBTests(unittest.TestCase):
             },
         )
         self.assertEqual(problems, [], problems)
+
+
+    def test_confirmed_l1_tables_recorded(self):
+        root = Path(__file__).resolve().parents[1]
+        doc = (root / "docs" / "DATA-RIGHTS-B.md").read_text(encoding="utf-8")
+        tables = _r0_tables(doc)
+        self.assertFalse(_table_blank(tables["R0-2"]), "R0-2 should be completely filled")
+        self.assertFalse(_table_blank(tables["R0-4"]), "R0-4 should be completely filled")
+        self.assertIn("| Confirmed ceiling value (%) | 85 |", doc)
+        problems = audit(doc, root / "cache", root / "data")
+        self.assertFalse(any("raw CMHC .xlsx" in pr for pr in problems), problems)
 
 
 if __name__ == "__main__":
