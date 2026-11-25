@@ -1,0 +1,6 @@
+{
+  "canary_leaks": 0,
+  "offline_sockets_blocked_pass": true,
+  "pass_all": true,
+  "placeholder_exit_code": 2
+}

@@ -1,0 +1,45 @@
+{
+  "r0": "R0-4 confirmed 2026-11-25",
+  "claude": {
+    "linux": {
+      "user": "~/.claude/skills",
+      "project": ".claude/skills"
+    },
+    "macos": {
+      "user": "~/.claude/skills",
+      "project": ".claude/skills"
+    },
+    "windows": {
+      "user": "%USERPROFILE%\\.claude\\skills",
+      "project": ".claude/skills"
+    }
+  },
+  "opencode": {
+    "linux": {
+      "user": "~/.config/opencode/skills",
+      "project": ".opencode/skills"
+    },
+    "macos": {
+      "user": "~/.config/opencode/skills",
+      "project": ".opencode/skills"
+    },
+    "windows": {
+      "user": "%USERPROFILE%\\.config\\opencode\\skills",
+      "project": ".opencode/skills"
+    }
+  },
+  "codex": {
+    "linux": {
+      "user": "~/.agents/skills",
+      "project": ".agents/skills"
+    },
+    "macos": {
+      "user": "~/.agents/skills",
+      "project": ".agents/skills"
+    },
+    "windows": {
+      "user": "%USERPROFILE%\\.agents\\skills",
+      "project": ".agents/skills"
+    }
+  }
+}

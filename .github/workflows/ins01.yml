@@ -1,0 +1,41 @@
+name: INS-01 Linux Install Gate
+
+# Owner ruling: no GitHub billing; Linux CI only. macOS and Windows are marked "not tested".
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  ins01-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.10
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+
+      - name: Run install.py --check
+        run: |
+          mkdir -p evidence/ins01_cross_os
+          python3 install.py --check | tee evidence/ins01_cross_os/linux_check.txt
+
+      - name: Verify install and uninstall
+        run: |
+          TMPHOME=$(mktemp -d)
+          HOME="$TMPHOME" python3 install.py --agents claude
+          test -f "$TMPHOME/.claude/skills/cre-credit/SKILL.md"
+          mkdir -p "$TMPHOME/user_keep"
+          echo "keep" > "$TMPHOME/user_keep/note.txt"
+          HOME="$TMPHOME" python3 install.py --uninstall --agents claude
+          test ! -d "$TMPHOME/.claude/skills/cre-credit"
+          test -f "$TMPHOME/user_keep/note.txt"
+
+      - name: Upload Linux install evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: ins01-linux-evidence
+          path: evidence/ins01_cross_os/

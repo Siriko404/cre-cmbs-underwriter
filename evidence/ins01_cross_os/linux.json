@@ -1,0 +1,18 @@
+{
+  "exit_code": 0,
+  "macos": "not tested (no GitHub billing)",
+  "os": "linux",
+  "pass": true,
+  "platform": "Linux-6.12.105+-x86_64-with-glibc2.36",
+  "python": "3.11.2",
+  "summary_lines": [
+    "INSTALL SUMMARY",
+    "PASS: install_copy (ok)",
+    "PASS: cache_integrity (ok)",
+    "PASS: unit_tests (ok)",
+    "PASS: smoke_loan_offline (ok)",
+    "PASS: smoke_property_offline (ok)",
+    "PASS: smoke_market_offline (ok)"
+  ],
+  "windows": "not tested (no GitHub billing)"
+}
