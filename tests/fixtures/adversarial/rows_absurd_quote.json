@@ -1,0 +1,30 @@
+{
+  "mode": "loan",
+  "asset": "6",
+  "rows": [
+    {
+      "id": "L6_appraised_value",
+      "field": "appraised_value",
+      "passage_id": "P1",
+      "file": "sources/prospectus/lines.txt",
+      "lines_ref": 5,
+      "quote": "Loan 6 is an office property example with an appraised value.",
+      "printed": null,
+      "scale": null,
+      "value": null,
+      "column": null
+    },
+    {
+      "id": "L6_absurd_quote",
+      "field": "appraised_value",
+      "passage_id": "P1",
+      "file": "sources/prospectus/lines.txt",
+      "lines_ref": 5,
+      "quote": "Loan 16 is a warehouse property example.",
+      "printed": null,
+      "scale": null,
+      "value": null,
+      "column": null
+    }
+  ]
+}
