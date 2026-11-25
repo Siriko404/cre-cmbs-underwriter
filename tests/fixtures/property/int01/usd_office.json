@@ -1,0 +1,20 @@
+{
+  "property_name": "US Office Case",
+  "city": "Ottawa",
+  "country": "US",
+  "property_type": "office",
+  "size": 120000,
+  "size_unit": "sqft",
+  "annual_gross_rent": 2400000,
+  "annual_other_income": 120000,
+  "annual_operating_expenses": 800000,
+  "occupancy": 0.91,
+  "value": 21000000,
+  "value_date": "2026-03-31",
+  "loan_amount": 12000000,
+  "rate": 0.055,
+  "amortization_years": 30,
+  "maturity_date": "2033-06-30",
+  "interest_only": false,
+  "currency": "USD"
+}

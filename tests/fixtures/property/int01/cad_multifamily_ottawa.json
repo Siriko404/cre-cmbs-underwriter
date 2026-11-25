@@ -1,0 +1,20 @@
+{
+  "property_name": "Ottawa Multifamily Case",
+  "city": "Ottawa",
+  "country": "Canada",
+  "property_type": "multifamily",
+  "size": 84,
+  "size_unit": "units",
+  "annual_gross_rent": 1260000,
+  "annual_other_income": 60000,
+  "annual_operating_expenses": 420000,
+  "occupancy": 0.96,
+  "value": 18000000,
+  "value_date": "2026-04-30",
+  "loan_amount": 10800000,
+  "rate": 0.05,
+  "amortization_years": 30,
+  "maturity_date": "2034-01-31",
+  "interest_only": false,
+  "currency": "CAD"
+}
