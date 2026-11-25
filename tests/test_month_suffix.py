@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import contextlib
 import csv
+import io
 import json
 import os
 import shutil
@@ -64,6 +66,60 @@ class MonthSuffixTests(unittest.TestCase):
             checked = run / "checked.json"
             if checked.is_file():
                 self.assertNotIn("992026", checked.read_text(encoding="utf-8"))
+
+    def test_unparseable_latest_date_fails(self):
+        with temp_workdir() as tmp:
+            run = tmp / "run"
+            (run / "sources" / "abs").mkdir(parents=True)
+            (run / "request.json").write_text(json.dumps({
+                "mode": "loan", "asset": "6", "as_of": "2026-10-31",
+            }), encoding="utf-8")
+            (run / "sources" / "manifest.json").write_text(json.dumps({
+                "files": [], "duplicates": [], "fallbacks": [],
+                "prospectus": None,
+            }), encoding="utf-8")
+            (run / "sources" / "abs" / "a.xml").write_text(
+                make_xml(asset_number="6", loan={
+                    "reportingPeriodEndDate": "992026",
+                }), encoding="utf-8",
+            )
+            with contextlib.redirect_stderr(io.StringIO()):
+                code = failclosed.main_wrapper(
+                    "check", lambda: check_steps.run(), run
+                )
+            self.assertEqual(code, 1)
+            failed = (run / "FAILED.md").read_text(encoding="utf-8")
+            self.assertIn("- step: check", failed)
+            self.assertIn("not a date", failed)
+            self.assertFalse((run / "data.csv").exists())
+            checked = run / "checked.json"
+            if checked.is_file():
+                self.assertNotIn("992026", checked.read_text(encoding="utf-8"))
+
+        with temp_workdir() as tmp:
+            run = tmp / "run"
+            (run / "sources" / "abs").mkdir(parents=True)
+            (run / "request.json").write_text(json.dumps({
+                "mode": "loan", "asset": "6", "as_of": "2026-10-31",
+            }), encoding="utf-8")
+            (run / "sources" / "manifest.json").write_text(json.dumps({
+                "files": [], "duplicates": [], "fallbacks": [],
+                "prospectus": None,
+            }), encoding="utf-8")
+            (run / "sources" / "abs" / "a.xml").write_text(
+                make_xml(asset_number="6", loan={
+                    "reportingPeriodEndDate": "08-11-2026",
+                }), encoding="utf-8",
+            )
+            check_steps.run()
+            with (run / "data.csv").open(newline="", encoding="utf-8") as handle:
+                data = list(csv.DictReader(handle))
+            row = [r for r in data
+                   if r["id"] == "L6_reportingPeriodEndDate"][0]
+            self.assertEqual(
+                row["locator"], "asset=6/loan/reportingPeriodEndDate@202608"
+            )
+            self.assertEqual(row["as_of"], "2026-08-11")
 
     def test_real_cache_no_duplicates(self):
         with tempfile.TemporaryDirectory() as tmp:

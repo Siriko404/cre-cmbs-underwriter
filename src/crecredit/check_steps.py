@@ -29,16 +29,11 @@ def _load_json(path: Path, missing_ok: bool = False):
 
 
 def _as_date(value):
-    if isinstance(value, date) and not isinstance(value, datetime):
-        return value
     if isinstance(value, datetime):
         return value.date()
-    if isinstance(value, str):
-        try:
-            return date.fromisoformat(value)
-        except ValueError:
-            return None
-    return None
+    if isinstance(value, date):
+        return value
+    return loans.parse_date(value)
 
 
 def _current_round(run_dir: Path) -> int:
@@ -63,32 +58,17 @@ def _write_checked(run_dir: Path, payload: dict) -> None:
     )
 
 
-def _filing_month(value) -> str | None:
-    if isinstance(value, datetime):
-        value = value.date()
-    if isinstance(value, date):
-        return "{0:04d}{1:02d}".format(value.year, value.month)
-    parsed = loans.parse_date(value)
-    if parsed is None:
-        return None
-    return "{0:04d}{1:02d}".format(parsed.year, parsed.month)
-
-
 def _month_str(value) -> str:
-    month = _filing_month(value)
-    if month is not None:
-        return month
-    digits = "".join(ch for ch in str(value) if ch.isdigit())
-    return digits[-6:] if len(digits) >= 6 else digits
+    parsed = _as_date(value)
+    if parsed is None:
+        raise errors.StepFailed("check", "reportingPeriodEndDate is not a date")
+    return "{0:04d}{1:02d}".format(parsed.year, parsed.month)
 
 
 def _row_suffix(month) -> str:
     if month is None:
         return ""
-    formatted = _filing_month(month)
-    if formatted is None:
-        raise errors.StepFailed("check", "reportingPeriodEndDate is not a date")
-    return "_M" + formatted
+    return "_M" + _month_str(month)
 
 
 def _decode_coded(asset):
@@ -157,6 +137,10 @@ def _xml_rows_for_asset(run_dir: Path, asset_str: str, as_of=None):
         if isinstance(end_raw, str):
             end_raw = end_raw.strip()
         end_date = _as_date(end_raw)
+        if end_date is None:
+            raise errors.StepFailed(
+                "check", "reportingPeriodEndDate is not a date"
+            )
         parsed_list.append((path, asset, end_date, end_raw, decoded))
 
     # determine latest by end_date (fallback filename)
@@ -203,8 +187,8 @@ def _xml_rows_for_asset(run_dir: Path, asset_str: str, as_of=None):
         for r in generated:
             r["file"] = rel_path
         all_rows.extend(generated)
-        as_of_iso = end_date.isoformat() if end_date is not None else str(end_raw)
-        file_as_of[rel_path] = (as_of_iso, _month_str(end_raw if end_raw is not None else end_date))
+        as_of_iso = end_date.isoformat()
+        file_as_of[rel_path] = (as_of_iso, _month_str(end_date))
     # attach as_of month info via closure later; store on rows? We'll handle in conversion using file_as_of
     return all_rows, file_as_of
 
