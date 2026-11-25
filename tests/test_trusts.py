@@ -7,7 +7,7 @@ from contextlib import redirect_stdout
 from unittest import mock
 
 from crecredit import trusts
-from crecredit.errors import UserStop
+from crecredit.errors import StepFailed, UserStop
 
 
 class FakeClient:
@@ -107,7 +107,7 @@ class TrustsTests(unittest.TestCase):
             {"name": "Trust One", "cik": "000111"},
             {"name": "Trust Two", "cik": "000222"},
         ]}
-        client = FakeClient({"https://example.test/search?q=Foo Trust": response})
+        client = FakeClient({"https://example.test/search?q=Foo%20Trust": response})
         with mock.patch.object(trusts, "_load_endpoints", return_value=endpoints):
             with self.assertRaises(UserStop) as ctx:
                 trusts.resolve("Foo Trust", client, aliases={})
@@ -127,7 +127,7 @@ class TrustsTests(unittest.TestCase):
             "cik_key": "cik",
         }}
         response = {"results": []}
-        client = FakeClient({"https://example.test/search?q=Foo Trust": response})
+        client = FakeClient({"https://example.test/search?q=Foo%20Trust": response})
         with mock.patch.object(trusts, "_load_endpoints", return_value=endpoints):
             with self.assertRaises(UserStop) as ctx:
                 trusts.resolve("Foo Trust", client, aliases={})
@@ -144,13 +144,35 @@ class TrustsTests(unittest.TestCase):
             "cik_key": "cik",
         }}
         response = {"results": [{"name": "Trust One", "cik": "000111"}]}
-        client = FakeClient({"https://example.test/search?q=Foo Trust": response})
+        client = FakeClient({"https://example.test/search?q=Foo%20Trust": response})
         buf = io.StringIO()
         with mock.patch.object(trusts, "_load_endpoints", return_value=endpoints):
             with redirect_stdout(buf):
                 name, cik = trusts.resolve("Foo Trust", client, aliases={})
         self.assertEqual((name, cik), ("Trust One", "111"))
         self.assertIn("trust: Foo Trust = Trust One, CIK 111", buf.getvalue())
+
+
+    def test_depositor_cik_found(self):
+        page = "<html><DEPOSITOR-CIK>0001258361</DEPOSITOR-CIK></html>"
+        client = FakeClient({"https://www.sec.gov/Archives/edgar/data/1924870/000188852426019083/0001888524-26-019083-index-headers.html": page})
+        self.assertEqual(
+            trusts.depositor_cik(client, "1924870", "0001888524-26-019083"),
+            "1258361",
+        )
+
+    def test_depositor_cik_missing(self):
+        page = "<html><OTHER>value</OTHER></html>"
+        client = FakeClient({"https://www.sec.gov/Archives/edgar/data/1924870/000188852426019083/0001888524-26-019083-index-headers.html": page})
+        self.assertIsNone(trusts.depositor_cik(client, "1924870", "0001888524-26-019083"))
+
+    def test_depositor_cik_client_error_propagates(self):
+        class ErrorClient:
+            def get(self, url):
+                raise StepFailed("fetch", "HTTP 500 from sec.gov")
+
+        with self.assertRaises(StepFailed):
+            trusts.depositor_cik(ErrorClient(), "1924870", "0001888524-26-019083")
 
 
 if __name__ == "__main__":

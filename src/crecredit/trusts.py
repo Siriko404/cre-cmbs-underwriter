@@ -122,7 +122,7 @@ def resolve(text: str, client, aliases: dict | None = None) -> tuple[str, str]:
     if entity_search is None:
         raise UserStop("Give the trust's SEC name or CIK")
 
-    url = str(entity_search["url"]).replace("{q}", text)
+    url = str(entity_search["url"]).replace("{q}", urllib.parse.quote(text, safe=""))
     data = _as_json(client.get(url))
     names_path = entity_search.get("names", "")
     if names_path:
@@ -164,18 +164,17 @@ def depositor_cik(client, cik: str, accession: str) -> str | None:
     url = "https://www.sec.gov/Archives/edgar/data/{0}/{1}/{2}-index-headers.html".format(
         numeric_cik, cleaned_accession, accession
     )
-    try:
-        response = client.get(url)
-    except Exception:
-        return None
-    text = response.decode("utf-8") if isinstance(response, (bytes, bytearray)) else str(response)
-    start = text.upper().find("DEPOSITOR")
-    if start == -1:
-        return None
-    segment = text[start:start + 2000]
-    match = re.search(r"CENTRAL INDEX KEY[^0-9]*([0-9]+)", segment, re.IGNORECASE)
-    if match is None:
-        match = re.search(r"CENTRAL INDEX KEY[^0-9]*([0-9]+)", text, re.IGNORECASE)
+    response = client.get(url)
+    if isinstance(response, (bytes, bytearray)):
+        text = response.decode("utf-8")
+    elif isinstance(response, str):
+        text = response
+    elif hasattr(response, "read"):
+        raw = response.read()
+        text = raw.decode("utf-8") if isinstance(raw, (bytes, bytearray)) else str(raw)
+    else:
+        text = str(response)
+    match = re.search(r"<DEPOSITOR-CIK>\s*([0-9]+)", text, re.IGNORECASE)
     if match is None:
         return None
     return _strip_cik(match.group(1))
