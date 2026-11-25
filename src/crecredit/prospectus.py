@@ -15,10 +15,14 @@ _MAX_PASSAGE_ROWS = 100
 _MAX_TOTAL_CHARS = 150000
 
 _LOAN_ANY = re.compile(
-    r"^(?:LOAN|Loan)\s+(?:#|No\.)\s*\d+\b", re.IGNORECASE
+    r"^(?:LOAN|Loan)\s+(?:#|No\.)\s*(\d+)\b", re.IGNORECASE
 )
 _ANNEX = re.compile(r"^(ANNEX|Annex) A\b", re.IGNORECASE)
-_HEADER_FIRST_CELLS = frozenset({"#", "loan no.", "loan #"})
+_HEADER_LABEL = re.compile(
+    r"^(?:(?:mortgage\s+)?loan\s*)?"
+    r"(?:#|no\.?|number|id(?:\s+(?:#|no\.?|number))?)$",
+    re.IGNORECASE,
+)
 
 _SKIP_TAGS = frozenset({"script", "style"})
 _BLOCK_TAGS = frozenset({
@@ -145,49 +149,66 @@ def _first_cell(line: str) -> str:
     return line.split(" | ", 1)[0].strip()
 
 
-def _last_summary_line(lines: list[str]) -> int:
-    return next(
-        (i for i in range(len(lines) - 1, -1, -1) if _LOAN_ANY.match(lines[i])), -1
+def _is_header_line(line: str) -> bool:
+    return (
+        _is_row(line)
+        and len(line.split(" | ")) >= 5
+        and _HEADER_LABEL.match(_first_cell(line)) is not None
     )
 
 
-def _summary_indices(lines: list[str], number: str) -> list[int] | None:
+def _annex_header_index(lines: list[str]) -> int | None:
+    candidates = [i for i, line in enumerate(lines) if _is_header_line(line)]
+    for index in candidates:
+        rows = [
+            j for j in range(index + 1, min(index + 4, len(lines)))
+            if _is_row(lines[j])
+        ]
+        if any(_first_cell(lines[j]) == "1" for j in rows):
+            return index
+    return candidates[-1] if candidates else None
+
+
+def _annex_table_end(lines: list[str], header: int) -> int:
+    i = header + 1
+    while i < len(lines):
+        if _is_row(lines[i]):
+            i += 1
+            continue
+        if i + 1 < len(lines) and _is_header_line(lines[i + 1]):
+            i += 2
+            continue
+        break
+    return i
+
+
+def _summary_indices(
+    lines: list[str], number: str, header: int | None
+) -> list[int] | None:
     start = next(
         (i for i, line in enumerate(lines) if _loan_heading(line, number)), None
     )
     if start is None:
         return None
-    end = len(lines) - 1
+    end = len(lines)
     for i in range(start + 1, len(lines)):
-        if _LOAN_ANY.match(lines[i]) or _ANNEX.match(lines[i]):
-            end = i - 1
+        match = _LOAN_ANY.match(lines[i])
+        if (
+            (match is not None and match.group(1) != number)
+            or _ANNEX.match(lines[i])
+            or (header is not None and i == header)
+        ):
+            end = i
             break
-    return list(range(start, end + 1))
+    return list(range(start, end))
 
 
-def _annex_indices(lines: list[str], number: str) -> list[int] | None:
-    after = _last_summary_line(lines)
-    start = next(
-        (i for i in range(after + 1, len(lines)) if _ANNEX.match(lines[i])), None
-    )
-    if start is None:
-        return None
-    header = next(
-        (
-            i
-            for i in range(start + 1, len(lines))
-            if _is_row(lines[i])
-            and _first_cell(lines[i]).lower() in _HEADER_FIRST_CELLS
-            and len(lines[i].split(" | ")) >= 5
-        ),
-        None,
-    )
+def _annex_indices(
+    lines: list[str], number: str, header: int | None
+) -> list[int] | None:
     if header is None:
         return None
-    table_end = next(
-        (i for i in range(header + 1, len(lines)) if not _is_row(lines[i])),
-        len(lines),
-    )
+    table_end = _annex_table_end(lines, header)
     own = next(
         (
             i
@@ -282,13 +303,14 @@ def cut(
         blocks.append(rendered)
         used += len(rendered)
 
-    summary = _summary_indices(lines, number)
+    header = _annex_header_index(lines)
+    summary = _summary_indices(lines, number, header)
     if summary is None:
         blocks.append("no summary section found for loan {0}\n".format(number))
     else:
         add(summary)
 
-    annex = _annex_indices(lines, number)
+    annex = _annex_indices(lines, number, header)
     if annex is None:
         blocks.append("no annex row found for loan {0}\n".format(number))
     else:

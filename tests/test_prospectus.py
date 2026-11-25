@@ -198,6 +198,51 @@ class CutTests(unittest.TestCase):
         self.assertIn("6 | Real | 1 | 2 | 3", text)
         self.assertNotIn("6 | Early | 1 | 2 | 3", text)
 
+    def test_annex_first_layout(self):
+        lines = flatten_fixture("annex_first.html")
+        text = prospectus.cut(lines, "6")
+        self.assertEqual(passage_body(text, 1), [
+            "13: Loan #6: Cedar Commons",
+            "14: Loan 6 is an office property example with an appraised value.",
+            "15: Loan #6: Cedar Commons",
+            "16: Loan 6 operating details continue on this page.",
+        ])
+        self.assertIn("## P2 ", text)
+        self.assertEqual(passage_body(text, 2), [
+            "3: Loan ID Number | Loan / Property Flag | Property Name | "
+            "Balance | City | State",
+            "6: 6 | Loan | Cedar Commons | 1,250,000 | Lakeview | OR",
+        ])
+        for absent in (
+            "Loan #5", "Loan 5", "5 | Loan",
+            "Loan #7", "Loan 7", "7 | Loan",
+            "Loan #16", "Loan 16", "16 | Loan",
+        ):
+            self.assertNotIn(absent, text)
+
+    def test_header_labels(self):
+        for label in (
+            "#", "Loan No.", "Loan #", "Loan ID", "Loan ID Number",
+            "Loan Number", "Mortgage Loan No.",
+        ):
+            with self.subTest(label=label):
+                lines = [
+                    "Loan #6: Example", "text",
+                    label + " | A | B | C | D",
+                    "6 | Office | 1 | 2 | 3",
+                ]
+                text = prospectus.cut(lines, "6")
+                self.assertIn("6 | Office | 1 | 2 | 3", text)
+                self.assertNotIn("no annex row found for loan 6", text)
+        lines = [
+            "Loan #6: Example", "text",
+            "Property Name | A | B | C | D",
+            "6 | Office | 1 | 2 | 3",
+        ]
+        text = prospectus.cut(lines, "6")
+        self.assertIn("no annex row found for loan 6", text)
+        self.assertNotIn("## P2 ", text)
+
 
 if __name__ == "__main__":
     unittest.main()
