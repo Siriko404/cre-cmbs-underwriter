@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from decimal import Decimal, DecimalException, localcontext
+from decimal import Decimal, localcontext
 
 from . import rows
+from .cre_sensitivity import as_decimal, index_rows, row_number
 from .mathx import constant
 
 _TOL = Decimal("1e-9")
@@ -16,34 +17,6 @@ _LIMITS = (
     ("P5", "desk_debt_yield_min", "min", "debt_yield"),
 )
 _PERIOD_REASON = "unannualized sub-12-month NOI"
-
-
-def _decimal(value) -> Decimal | None:
-    if isinstance(value, Decimal):
-        return value
-    if value is None or isinstance(value, bool):
-        return None
-    try:
-        number = Decimal(str(value))
-    except (DecimalException, TypeError, ValueError):
-        return None
-    return number if number.is_finite() else None
-
-
-def _index(rows_input) -> dict:
-    if isinstance(rows_input, dict):
-        return rows_input
-    return {
-        row["id"]: row for row in rows_input or []
-        if isinstance(row, dict) and row.get("id") is not None
-    }
-
-
-def _number(index: dict, row_id: str) -> Decimal | None:
-    row = index.get(row_id)
-    if not isinstance(row, dict) or row.get("kind") == "note":
-        return None
-    return _decimal(row.get("value"))
 
 
 def _note(row_id, text, refs, **fields):
@@ -58,6 +31,15 @@ def _meets(measure: Decimal, limit: Decimal, direction: str) -> bool:
     return measure >= limit - _TOL
 
 
+def binding_constraint(amount_dscr, amount_ltv, amount_dy) -> str:
+    """Smallest amount wins; ties resolve dscr, then ltv, then debt yield."""
+    choices = (
+        ("dscr", amount_dscr), ("ltv", amount_ltv),
+        ("debt_yield", amount_dy),
+    )
+    return min(choices, key=lambda item: item[1])[0]
+
+
 def _sizing_reason(index: dict, mode: str, ids: dict) -> str | None:
     annualization = index.get(ids["annualization"])
     text = annualization.get("text") if isinstance(annualization, dict) else None
@@ -67,7 +49,7 @@ def _sizing_reason(index: dict, mode: str, ids: dict) -> str | None:
         return "annualization unclear"
 
     if mode != "property":
-        balance = _number(index, ids["balance"])
+        balance = row_number(index, ids["balance"])
         row = index.get(ids["balance"])
         if balance is None:
             text = row.get("text") if isinstance(row, dict) else None
@@ -75,19 +57,19 @@ def _sizing_reason(index: dict, mode: str, ids: dict) -> str | None:
                 return text[len("not computed ("):-1]
             return "whole-loan balance not usable"
 
-    noi = _number(index, ids["noi"])
+    noi = row_number(index, ids["noi"])
     if noi is None:
         return "NOI not computed"
     if noi <= 0:
         return "NOI not positive"
 
-    valuation = _number(index, ids["valuation"])
+    valuation = row_number(index, ids["valuation"])
     if valuation is None:
         return "valuation not computed"
     if valuation <= 0:
         return "valuation not positive"
 
-    rate = _number(index, ids["rate"])
+    rate = row_number(index, ids["rate"])
     if rate is None:
         return "current rate missing"
     if rate < 0 or rate > 1:
@@ -96,47 +78,40 @@ def _sizing_reason(index: dict, mode: str, ids: dict) -> str | None:
 
 
 def _policy_checks(index: dict, policy: dict, ids: dict) -> list[dict]:
-    balance = _number(index, ids["balance"])
-    valuation = _number(index, ids["valuation"])
-    noi = _number(index, ids["noi"])
-    ds = _number(index, ids["ds"])
-    dscr = _number(index, ids["dscr"])
+    balance = row_number(index, ids["balance"])
+    valuation = row_number(index, ids["valuation"])
+    noi = row_number(index, ids["noi"])
+    ds = row_number(index, ids["ds"])
 
-    ltv = (balance / valuation
-           if balance is not None and valuation not in (None, 0) else None)
-    if dscr is None and noi is not None and ds not in (None, 0):
+    ltv = row_number(index, ids["ltv"])
+    if (ltv is None and ids["ltv"] not in index
+            and balance is not None and valuation not in (None, 0)):
+        ltv = balance / valuation
+    dscr = row_number(index, ids["dscr"])
+    if (dscr is None and ids["dscr"] not in index
+            and noi is not None and ds not in (None, 0)):
         dscr = noi / ds
-    debt_yield = (noi / balance
-                  if noi is not None and balance not in (None, 0) else None)
+    debt_yield = row_number(index, ids["debt_yield"])
+    if (debt_yield is None and ids["debt_yield"] not in index
+            and noi is not None and balance not in (None, 0)):
+        debt_yield = noi / balance
     measures = {"ltv": ltv, "dscr": dscr, "debt_yield": debt_yield}
-    refs = {
-        "ltv": [ids["balance"], ids["valuation"]],
-        "dscr": [ids["noi"], ids["ds"]],
-        "debt_yield": [ids["noi"], ids["balance"]],
-    }
 
     result = []
-    for line, key, direction, measure_key in _LIMITS:
+    for line, key, direction, metric in _LIMITS:
         entry = policy[key]
-        limit = _decimal(entry.get("value"))
+        limit = as_decimal(entry.get("value"))
         row_id = ids["prefix"] + "_" + line + "_check"
-        measure = measures[measure_key]
+        measure = measures[metric]
         if limit is None or measure is None:
-            result.append(_note(
-                row_id, "not computed (figure missing)", refs[measure_key],
-                policy_line=line, status="not computed", measure=None,
-                limit=limit, ok=False,
-            ))
-            continue
-        ok = _meets(measure, limit, direction)
-        text = "{0}: {1} {2} {3} limit {4}".format(
-            "met" if ok else "not met", rows.fmt_decimal(measure),
-            "within" if ok else "outside", line, rows.fmt_decimal(limit),
-        )
+            ok = None
+            text = "not checked ({0} not computed)".format(metric)
+        else:
+            ok = _meets(measure, limit, direction)
+            text = "pass" if ok else "fail"
         result.append(_note(
-            row_id, text, refs[measure_key], policy_line=line,
-            status="met" if ok else "not met", measure=measure,
-            limit=limit, ok=ok,
+            row_id, text, [ids["prefix"] + "_" + metric],
+            policy_line=line, ok=ok, measure=measure, limit=limit,
         ))
     return result
 
@@ -149,27 +124,29 @@ def structures(prefix: str, rows_input, policy: dict, mode: str) -> list[dict]:
 
 
 def _build(prefix: str, rows_input, policy: dict, mode: str) -> list[dict]:
-    index = _index(rows_input)
+    index = index_rows(rows_input)
     ids = {
         "prefix": prefix,
         "noi": prefix + "_noi",
         "ds": prefix + "_ds",
         "dscr": prefix + "_dscr",
+        "ltv": prefix + "_ltv",
+        "debt_yield": prefix + "_debt_yield",
         "balance": prefix + "_balance",
         "valuation": prefix + "_valuation",
         "rate": prefix + "_rate",
         "annualization": prefix + "_annualization",
     }
     reason = _sizing_reason(index, mode, ids)
-    current_rate = _number(index, ids["rate"])
+    current_rate = row_number(index, ids["rate"])
     payment_constant = None
 
     result = []
     for structure in _STRUCTURES:
         terms = policy["structures"][structure]
-        rate_add = _decimal(terms["rate_add"])
-        amortization = _decimal(terms["amortization_years"])
-        covenant = _decimal(terms["dscr_covenant"])
+        rate_add = as_decimal(terms["rate_add"])
+        amortization = as_decimal(terms["amortization_years"])
+        covenant = as_decimal(terms["dscr_covenant"])
         rate_id = prefix + "_" + structure + "_rate"
         constant_id = prefix + "_" + structure + "_constant"
 
@@ -232,25 +209,25 @@ def _build(prefix: str, rows_input, policy: dict, mode: str) -> list[dict]:
                 policy_line=structure, reason=reason,
             ))
             result.append(_note(
-                covenant_id, text, [dscr_at_id],
-                policy_line=structure, status="not computed",
-                ok=False, reason=reason,
+                covenant_id, "fail", [dscr_at_id],
+                policy_line=structure, ok=False, reason=reason,
             ))
             continue
 
-        noi = _number(index, ids["noi"])
-        valuation = _number(index, ids["valuation"])
-        sizing_dscr = _decimal(policy["sizing"]["dscr"])
-        sizing_ltv = _decimal(policy["sizing"]["ltv"])
-        sizing_debt_yield = _decimal(policy["sizing"]["debt_yield"])
+        noi = row_number(index, ids["noi"])
+        valuation = row_number(index, ids["valuation"])
+        sizing_dscr = as_decimal(policy["sizing"]["dscr"])
+        sizing_ltv = as_decimal(policy["sizing"]["ltv"])
+        sizing_debt_yield = as_decimal(policy["sizing"]["debt_yield"])
         amount_dscr = noi / (sizing_dscr * payment_constant)
         amount_ltv = sizing_ltv * valuation
         amount_dy = noi / sizing_debt_yield
-        choices = (
-            ("dscr", amount_dscr), ("ltv", amount_ltv),
-            ("debt_yield", amount_dy),
-        )
-        binding, amount = min(choices, key=lambda item: item[1])
+        amounts = {
+            "dscr": amount_dscr, "ltv": amount_ltv,
+            "debt_yield": amount_dy,
+        }
+        binding = binding_constraint(amount_dscr, amount_ltv, amount_dy)
+        amount = amounts[binding]
         dscr_at = noi / (amount * payment_constant)
         ok = dscr_at >= covenant - _TOL
 
@@ -287,9 +264,8 @@ def _build(prefix: str, rows_input, policy: dict, mode: str) -> list[dict]:
             policy_line=structure,
         ))
         result.append(_note(
-            covenant_id, "met" if ok else "not met", [dscr_at_id],
-            policy_line=structure, status="met" if ok else "not met",
-            ok=ok, measure=dscr_at, limit=covenant,
+            covenant_id, "pass" if ok else "fail", [dscr_at_id],
+            policy_line=structure, ok=ok, measure=dscr_at, limit=covenant,
         ))
 
     result.extend(_policy_checks(index, policy, ids))

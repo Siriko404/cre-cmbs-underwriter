@@ -12,9 +12,12 @@ _CAP_TAGS = ("cap_p50", "cap_p100")
 _RATE_TAGS = ("rate_p100", "rate_p200")
 _PERIOD_REASON = "not computed (unannualized sub-12-month NOI)"
 _UNCLEAR_REASON = "not computed (annualization unclear)"
+_NOI_REASON = "not computed (NOI not positive)"
+_DS_REASON = "not computed (debt service is zero or missing)"
+_CAP_REASON = "not computed (cap rate not computed)"
 
 
-def _decimal(value) -> Decimal | None:
+def as_decimal(value) -> Decimal | None:
     if isinstance(value, Decimal):
         return value
     if value is None or isinstance(value, bool):
@@ -26,7 +29,7 @@ def _decimal(value) -> Decimal | None:
     return number if number.is_finite() else None
 
 
-def _index(rows_input) -> dict:
+def index_rows(rows_input) -> dict:
     if isinstance(rows_input, dict):
         return rows_input
     return {
@@ -35,11 +38,11 @@ def _index(rows_input) -> dict:
     }
 
 
-def _number(index: dict, row_id: str) -> Decimal | None:
+def row_number(index: dict, row_id: str) -> Decimal | None:
     row = index.get(row_id)
     if not isinstance(row, dict) or row.get("kind") == "note":
         return None
-    return _decimal(row.get("value"))
+    return as_decimal(row.get("value"))
 
 
 def _reason(row, fallback: str) -> str:
@@ -65,116 +68,151 @@ def _annualization_reason(index: dict, row_id: str) -> str | None:
 
 def _noi_dscr(index, prefix, tag, shock, noi_id, ds_id):
     row_id = prefix + "_" + tag + "_dscr"
-    noi = _number(index, noi_id)
-    ds = _number(index, ds_id)
+    noi = row_number(index, noi_id)
+    ds = row_number(index, ds_id)
     if noi is None or shock is None:
-        return rows.note(row_id, _reason(index.get(noi_id), "NOI missing"), [noi_id])
-    if ds is None or ds == 0:
-        return rows.note(row_id, _reason(index.get(ds_id), "debt service missing"),
-                   [noi_id, ds_id])
+        return rows.note(
+            row_id, _reason(index.get(noi_id), "NOI missing"), [noi_id],
+        )
+    if ds is None or ds <= 0:
+        return rows.note(row_id, _DS_REASON, [noi_id, ds_id])
     shocked = noi * (Decimal(1) + shock)
-    return rows.derived(row_id, shocked / ds, [noi_id, ds_id],
-               "({0} * (1 + {1})) / {2}".format(noi_id, shock, ds_id))
+    return rows.derived(
+        row_id, shocked / ds, [noi_id, ds_id],
+        "({0} * (1 + {1})) / {2}".format(noi_id, shock, ds_id),
+    )
 
 
 def _noi_ltv(index, prefix, tag, shock, balance_id, noi_id, cap_id):
     row_id = prefix + "_" + tag + "_ltv"
-    balance = _number(index, balance_id)
+    cap = row_number(index, cap_id)
+    if cap is None or cap <= 0:
+        return rows.note(row_id, _CAP_REASON, [noi_id, cap_id])
+    balance = row_number(index, balance_id)
     if balance is None:
-        return rows.note(row_id, _reason(index.get(balance_id), "balance missing"),
-                   [balance_id])
-    noi = _number(index, noi_id)
+        return rows.note(
+            row_id, _reason(index.get(balance_id), "balance missing"),
+            [balance_id],
+        )
+    noi = row_number(index, noi_id)
     if noi is None or shock is None:
-        return rows.note(row_id, _reason(index.get(noi_id), "NOI missing"), [noi_id])
-    cap = _number(index, cap_id)
-    if cap is None or cap == 0:
-        return rows.note(row_id, _reason(index.get(cap_id), "cap rate missing"),
-                   [noi_id, cap_id])
+        return rows.note(
+            row_id, _reason(index.get(noi_id), "NOI missing"), [noi_id],
+        )
     shocked = noi * (Decimal(1) + shock)
     if shocked == 0:
-        return rows.note(row_id, "not computed (shocked value is zero)",
-                   [noi_id, cap_id])
+        return rows.note(
+            row_id, "not computed (shocked value is zero)", [noi_id, cap_id],
+        )
     value = balance / (shocked / cap)
-    return rows.derived(row_id, value, [balance_id, noi_id, cap_id],
-               "{0} / (({1} * (1 + {2})) / {3})".format(
-                   balance_id, noi_id, shock, cap_id))
+    return rows.derived(
+        row_id, value, [balance_id, noi_id, cap_id],
+        "{0} / (({1} * (1 + {2})) / {3})".format(
+            balance_id, noi_id, shock, cap_id),
+    )
 
 
 def _cap_ltv(index, prefix, tag, bp, balance_id, noi_id, cap_id):
     row_id = prefix + "_" + tag + "_ltv"
-    balance = _number(index, balance_id)
+    cap = row_number(index, cap_id)
+    if cap is None or bp is None or cap <= 0:
+        return rows.note(row_id, _CAP_REASON, [noi_id, cap_id])
+    balance = row_number(index, balance_id)
     if balance is None:
-        return rows.note(row_id, _reason(index.get(balance_id), "balance missing"),
-                   [balance_id])
-    noi = _number(index, noi_id)
+        return rows.note(
+            row_id, _reason(index.get(balance_id), "balance missing"),
+            [balance_id],
+        )
+    noi = row_number(index, noi_id)
     if noi is None:
-        return rows.note(row_id, _reason(index.get(noi_id), "NOI missing"), [noi_id])
-    cap = _number(index, cap_id)
-    if cap is None or bp is None:
-        return rows.note(row_id, _reason(index.get(cap_id), "cap rate missing"),
-                   [noi_id, cap_id])
+        return rows.note(
+            row_id, _reason(index.get(noi_id), "NOI missing"), [noi_id],
+        )
     shocked = cap + bp / Decimal(10000)
     if shocked == 0:
-        return rows.note(row_id, "not computed (shocked cap rate is zero)",
-                   [noi_id, cap_id])
+        return rows.note(
+            row_id, "not computed (shocked cap rate is zero)",
+            [noi_id, cap_id],
+        )
     if noi == 0:
-        return rows.note(row_id, "not computed (shocked value is zero)",
-                   [noi_id, cap_id])
+        return rows.note(
+            row_id, "not computed (shocked value is zero)", [noi_id, cap_id],
+        )
     value = balance / (noi / shocked)
-    return rows.derived(row_id, value, [balance_id, noi_id, cap_id],
-               "{0} / ({1} / ({2} + {3} / 10000))".format(
-                   balance_id, noi_id, cap_id, bp))
+    return rows.derived(
+        row_id, value, [balance_id, noi_id, cap_id],
+        "{0} / ({1} / ({2} + {3} / 10000))".format(
+            balance_id, noi_id, cap_id, bp),
+    )
 
 
 def _rate_dscr(index, prefix, tag, bp, years, rate_id, balance_id, noi_id):
     row_id = prefix + "_" + tag + "_dscr"
     refs = [noi_id, balance_id, rate_id]
-    balance = _number(index, balance_id)
+    balance = row_number(index, balance_id)
     if balance is None:
-        return rows.note(row_id, _reason(index.get(balance_id), "balance missing"),
-                   [balance_id])
-    noi = _number(index, noi_id)
+        return rows.note(
+            row_id, _reason(index.get(balance_id), "balance missing"),
+            [balance_id],
+        )
+    noi = row_number(index, noi_id)
     if noi is None:
-        return rows.note(row_id, _reason(index.get(noi_id), "NOI missing"), [noi_id])
-    rate = _number(index, rate_id)
+        return rows.note(
+            row_id, _reason(index.get(noi_id), "NOI missing"), [noi_id],
+        )
+    rate = row_number(index, rate_id)
     if rate is None or bp is None:
-        return rows.note(row_id, _reason(index.get(rate_id), "interest rate missing"),
-                   refs)
+        return rows.note(
+            row_id, _reason(index.get(rate_id), "interest rate missing"),
+            refs,
+        )
     if rate > 1:
         return rows.note(row_id, "rate is not a decimal fraction", refs)
     if balance == 0:
-        return rows.note(row_id, "not computed (balance is zero)",
-                   [noi_id, balance_id])
+        return rows.note(
+            row_id, "not computed (balance is zero)", [noi_id, balance_id],
+        )
     payment_constant = constant(rate + bp / Decimal(10000), years)
     if payment_constant == 0:
-        return rows.note(row_id, "not computed (shocked rate is zero)", refs)
+        return rows.note(
+            row_id, "not computed (shocked rate is zero)", refs,
+        )
     value = noi / (balance * payment_constant)
-    return rows.derived(row_id, value, refs,
-               "{0} / ({1} * constant({2} + {3} / 10000, {4}))".format(
-                   noi_id, balance_id, rate_id, bp, years))
+    return rows.derived(
+        row_id, value, refs,
+        "{0} / ({1} * constant({2} + {3} / 10000, {4}))".format(
+            noi_id, balance_id, rate_id, bp, years),
+    )
 
 
 def _valuation_ltv(index, prefix, tag, balance_id, valuation_id):
     row_id = prefix + "_" + tag + "_ltv"
-    balance = _number(index, balance_id)
+    balance = row_number(index, balance_id)
     if balance is None:
-        return rows.note(row_id, _reason(index.get(balance_id), "balance missing"),
-                   [balance_id])
-    valuation = _number(index, valuation_id)
+        return rows.note(
+            row_id, _reason(index.get(balance_id), "balance missing"),
+            [balance_id],
+        )
+    valuation = row_number(index, valuation_id)
     if valuation is None:
-        return rows.note(row_id,
-                   _reason(index.get(valuation_id), "valuation missing"),
-                   [balance_id, valuation_id])
+        return rows.note(
+            row_id, _reason(index.get(valuation_id), "valuation missing"),
+            [balance_id, valuation_id],
+        )
     if valuation == 0:
-        return rows.note(row_id, "not computed (valuation is zero)",
-                   [balance_id, valuation_id])
-    return rows.derived(row_id, balance / valuation, [balance_id, valuation_id],
-               "{0} / {1}".format(balance_id, valuation_id))
+        return rows.note(
+            row_id, "not computed (valuation is zero)",
+            [balance_id, valuation_id],
+        )
+    return rows.derived(
+        row_id, balance / valuation, [balance_id, valuation_id],
+        "{0} / {1}".format(balance_id, valuation_id),
+    )
 
 
 def sensitivity(prefix: str, rows_input, policy: dict) -> list[dict]:
     """Return the NOI, cap-rate and rate shock rows for one prefix."""
-    index = _index(rows_input)
+    index = index_rows(rows_input)
     annualization_id = prefix + "_annualization"
     reason = _annualization_reason(index, annualization_id)
     if reason is not None:
@@ -185,13 +223,25 @@ def sensitivity(prefix: str, rows_input, policy: dict) -> list[dict]:
             result.append(rows.note(prefix + "_" + tag + "_ltv", reason, refs))
         return result
 
-    sens = policy["sensitivity"]
-    noi_shocks = [_decimal(shock) for shock in sens["noi"]]
-    cap_shocks = [_decimal(shock) for shock in sens["cap_rate_bp"]]
-    rate_shocks = [_decimal(shock) for shock in sens["rate_bp"]]
-    years = _decimal(sens["refinance_amortization_years"])
-
     noi_id = prefix + "_noi"
+    noi = row_number(index, noi_id)
+    if noi is not None and noi <= 0:
+        result = []
+        for tag in _NOI_TAGS + _CAP_TAGS + _RATE_TAGS:
+            result.append(rows.note(
+                prefix + "_" + tag + "_dscr", _NOI_REASON, [noi_id],
+            ))
+            result.append(rows.note(
+                prefix + "_" + tag + "_ltv", _NOI_REASON, [noi_id],
+            ))
+        return result
+
+    sens = policy["sensitivity"]
+    noi_shocks = [as_decimal(shock) for shock in sens["noi"]]
+    cap_shocks = [as_decimal(shock) for shock in sens["cap_rate_bp"]]
+    rate_shocks = [as_decimal(shock) for shock in sens["rate_bp"]]
+    years = as_decimal(sens["refinance_amortization_years"])
+
     ds_id = prefix + "_ds"
     dscr_id = prefix + "_dscr"
     balance_id = prefix + "_balance"
@@ -210,7 +260,7 @@ def sensitivity(prefix: str, rows_input, policy: dict) -> list[dict]:
                 index, prefix, tag, shock, balance_id, noi_id, cap_id,
             ))
         for tag, bp in zip(_CAP_TAGS, cap_shocks):
-            dscr = _number(index, dscr_id)
+            dscr = row_number(index, dscr_id)
             dscr_row_id = prefix + "_" + tag + "_dscr"
             if dscr is None:
                 result.append(rows.note(

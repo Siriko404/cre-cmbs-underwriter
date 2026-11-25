@@ -1,24 +1,33 @@
 """Sensitivity shocks on Decimal rows (s.5.3)."""
 
+import copy
 import unittest
 from decimal import Decimal as D, getcontext
 
-from crecredit import cre_sensitivity, policy, rows
+from crecredit import cre_sensitivity, cre_structures, policy, rows
 
 getcontext().prec = 28
 
 PREFIX = "T"
 POLICY = policy.load()
+TAGS = ("noi_m10", "noi_m20", "cap_p50", "cap_p100",
+        "rate_p100", "rate_p200")
 
 
-def base_rows(rate=D("0.05"), annualization="annual (debt service / P&I)"):
+def mortgage_constant(rate, years):
+    monthly = rate / D(12)
+    return D(12) * monthly / (D(1) - (D(1) + monthly) ** (-D(12) * years))
+
+
+def base_rows(rate=D("0.05"), annualization="annual (debt service / P&I)",
+              noi=D("1e6"), ds=D("700000"), cap_rate=D(1) / D(15)):
     values = {
-        "noi": D("1e6"),
-        "ds": D("700000"),
-        "dscr": D("1e6") / D("700000"),
+        "noi": noi,
+        "ds": ds,
+        "dscr": noi / ds if ds != 0 else D(1),
         "balance": D("1e7"),
         "valuation": D("1.5e7"),
-        "cap_rate": D(1) / D(15),
+        "cap_rate": cap_rate,
         "rate": rate,
     }
     out = [rows.derived(PREFIX + "_" + name, value, [], name)
@@ -51,6 +60,20 @@ class SensitivityTests(unittest.TestCase):
         )
         self.assertEqual(constant(D("0"), D(25)), D(1) / D(25))
 
+    def test_shared_value_helpers(self):
+        self.assertIs(cre_structures.as_decimal, cre_sensitivity.as_decimal)
+        self.assertIs(cre_structures.index_rows, cre_sensitivity.index_rows)
+        self.assertIs(cre_structures.row_number, cre_sensitivity.row_number)
+        index = cre_sensitivity.index_rows(base_rows())
+        self.assertEqual(
+            cre_sensitivity.row_number(index, PREFIX + "_noi"), D("1e6"),
+        )
+        self.assertIsNone(
+            cre_sensitivity.row_number(index, PREFIX + "_annualization"),
+        )
+        self.assertEqual(cre_sensitivity.as_decimal("1.5"), D("1.5"))
+        self.assertIsNone(cre_sensitivity.as_decimal(True))
+
     def test_rate_above_one_noted(self):
         result = cre_sensitivity.sensitivity(
             PREFIX, base_rows(rate=D("1.5")), POLICY,
@@ -59,6 +82,74 @@ class SensitivityTests(unittest.TestCase):
             row = self.row(result, PREFIX + "_" + tag + "_dscr")
             self.assertEqual(row["kind"], "note", row["id"])
             self.assertEqual(row["text"], "rate is not a decimal fraction")
+
+    def test_nonpositive_noi_all_notes(self):
+        for noi in (D("0"), D("-1")):
+            result = cre_sensitivity.sensitivity(
+                PREFIX, base_rows(noi=noi), POLICY,
+            )
+            for tag in TAGS:
+                for side in ("dscr", "ltv"):
+                    row = self.row(result, PREFIX + "_" + tag + "_" + side)
+                    self.assertEqual(row["kind"], "note", row["id"])
+                    self.assertEqual(
+                        row["text"], "not computed (NOI not positive)",
+                        row["id"],
+                    )
+
+    def test_nonpositive_cap_rate_ltv_notes(self):
+        for cap_rate in (D("0"), D("-0.01")):
+            result = cre_sensitivity.sensitivity(
+                PREFIX, base_rows(cap_rate=cap_rate), POLICY,
+            )
+            for tag in ("noi_m10", "noi_m20", "cap_p50", "cap_p100"):
+                row = self.row(result, PREFIX + "_" + tag + "_ltv")
+                self.assertEqual(row["kind"], "note", row["id"])
+                self.assertEqual(
+                    row["text"], "not computed (cap rate not computed)",
+                    row["id"],
+                )
+        noted = [
+            rows.note(PREFIX + "_cap_rate", "not computed (cap missing)", [])
+            if row["id"] == PREFIX + "_cap_rate" else row
+            for row in base_rows()
+        ]
+        result = cre_sensitivity.sensitivity(PREFIX, noted, POLICY)
+        for tag in ("noi_m10", "cap_p50"):
+            row = self.row(result, PREFIX + "_" + tag + "_ltv")
+            self.assertEqual(
+                row["text"], "not computed (cap rate not computed)",
+                row["id"],
+            )
+
+    def test_nonpositive_debt_service_dscr_notes(self):
+        for ds in (D("0"), D("-700000")):
+            result = cre_sensitivity.sensitivity(
+                PREFIX, base_rows(ds=ds), POLICY,
+            )
+            for tag in ("noi_m10", "noi_m20"):
+                row = self.row(result, PREFIX + "_" + tag + "_dscr")
+                self.assertEqual(row["kind"], "note", row["id"])
+                self.assertEqual(
+                    row["text"],
+                    "not computed (debt service is zero or missing)",
+                    row["id"],
+                )
+
+    def test_refinance_amortization_from_policy(self):
+        pol = copy.deepcopy(POLICY)
+        pol["sensitivity"]["refinance_amortization_years"] = "15"
+        result = cre_sensitivity.sensitivity(PREFIX, base_rows(), pol)
+        years = D(15)
+        for bp, tag in ((100, "rate_p100"), (200, "rate_p200")):
+            want = D("1e6") / (
+                D("1e7") * mortgage_constant(D("0.05") + D(bp) / D(10000),
+                                             years)
+            )
+            self.close(
+                self.figure(result, PREFIX + "_" + tag + "_dscr"),
+                want, tag,
+            )
 
     def test_shocks(self):
         result = cre_sensitivity.sensitivity(PREFIX, base_rows(), POLICY)

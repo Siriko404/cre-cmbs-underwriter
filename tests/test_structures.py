@@ -77,12 +77,10 @@ class StructureTests(unittest.TestCase):
             row = self.row(result, PREFIX + "_" + structure + "_binding")
             self.assertEqual(row["text"], "debt_yield", row["id"])
             self.assertEqual(row["binding"], "debt_yield", row["id"])
-        self.assertIs(
-            self.row(result, PREFIX + "_S1_covenant_ok")["ok"], True,
-        )
-        self.assertIs(
-            self.row(result, PREFIX + "_S2_covenant_ok")["ok"], False,
-        )
+        for structure, want in (("S1", True), ("S2", False)):
+            row = self.row(result, PREFIX + "_" + structure + "_covenant_ok")
+            self.assertIs(row["ok"], want, row["id"])
+            self.assertEqual(row["text"], "pass" if want else "fail", row["id"])
 
     def test_not_sized_reasons(self):
         cases = [
@@ -101,36 +99,86 @@ class StructureTests(unittest.TestCase):
                     self.assertEqual(row["kind"], "note", row["id"])
                     self.assertEqual(row["text"], want, row["id"])
 
+    def test_binding_tie_order(self):
+        binding = cre_structures.binding_constraint
+        self.assertEqual(binding(D("10"), D("10"), D("10")), "dscr")
+        self.assertEqual(binding(D("20"), D("10"), D("10")), "ltv")
+        self.assertEqual(binding(D("20"), D("20"), D("10")), "debt_yield")
+
     def test_policy_checks_boundaries(self):
         def result_for(balance, valuation, ds):
             return self.call(base_rows(
                 balance=balance, valuation=valuation, ds=ds,
             ))
 
-        def status(result, line):
-            return self.row(result, PREFIX + "_" + line + "_check")["status"]
+        def ok(result, line):
+            return self.row(result, PREFIX + "_" + line + "_check")["ok"]
 
         ltv_pass = result_for(D("8500000"), D("1e7"), D("800000"))
-        self.assertEqual(status(ltv_pass, "P1"), "met")
-        self.assertEqual(status(ltv_pass, "P3"), "met")
-        self.assertEqual(status(ltv_pass, "P4"), "met")
+        self.assertIs(ok(ltv_pass, "P1"), True)
+        self.assertIs(ok(ltv_pass, "P3"), True)
+        self.assertIs(ok(ltv_pass, "P4"), True)
 
         ltv_fail = result_for(D("8501000"), D("1e7"), D("800000"))
-        self.assertEqual(status(ltv_fail, "P3"), "not met")
+        self.assertIs(ok(ltv_fail, "P3"), False)
 
         dscr_pass = result_for(D("8500000"), D("1e7"), D("800000"))
-        self.assertEqual(status(dscr_pass, "P4"), "met")
+        self.assertIs(ok(dscr_pass, "P4"), True)
 
         dscr_fail = result_for(
             D("8500000"), D("1e7"), D("1e6") / D("1.2499"),
         )
-        self.assertEqual(status(dscr_fail, "P4"), "not met")
+        self.assertIs(ok(dscr_fail, "P4"), False)
 
         for result in (ltv_pass, ltv_fail, dscr_pass, dscr_fail):
             for line in ("P1", "P3", "P4", "P5"):
                 row = self.row(result, PREFIX + "_" + line + "_check")
                 self.assertEqual(row["kind"], "note", row["id"])
-                self.assertIn(row["status"], ("met", "not met"), row["id"])
+                self.assertIsInstance(row["ok"], bool, row["id"])
+
+    def test_policy_check_rows(self):
+        result = self.call()
+        for line, metric in (("P1", "ltv"), ("P3", "ltv"),
+                             ("P4", "dscr"), ("P5", "debt_yield")):
+            row = self.row(result, PREFIX + "_" + line + "_check")
+            self.assertEqual(row["refs"], [PREFIX + "_" + metric], row["id"])
+            self.assertEqual(row["policy_line"], line, row["id"])
+            self.assertIn(row["text"], ("pass", "fail"), row["id"])
+
+        missing_ltv = [row for row in base_rows()
+                       if row["id"] != PREFIX + "_valuation"]
+        result = self.call(missing_ltv)
+        for line in ("P1", "P3"):
+            row = self.row(result, PREFIX + "_" + line + "_check")
+            self.assertEqual(row["text"], "not checked (ltv not computed)")
+            self.assertIsNone(row["ok"], row["id"])
+
+        noted_ltv = base_rows() + [
+            rows.note(PREFIX + "_ltv", "not computed (valuation missing)", []),
+        ]
+        result = self.call(noted_ltv)
+        for line in ("P1", "P3"):
+            row = self.row(result, PREFIX + "_" + line + "_check")
+            self.assertEqual(row["text"], "not checked (ltv not computed)")
+            self.assertIsNone(row["ok"], row["id"])
+
+        missing_dscr = [
+            row for row in base_rows()
+            if row["id"] not in (PREFIX + "_ds", PREFIX + "_dscr")
+        ]
+        result = self.call(missing_dscr)
+        row = self.row(result, PREFIX + "_P4_check")
+        self.assertEqual(row["text"], "not checked (dscr not computed)")
+        self.assertIsNone(row["ok"])
+
+        missing_dy = [row for row in base_rows()
+                      if row["id"] != PREFIX + "_balance"]
+        result = self.call(missing_dy)
+        row = self.row(result, PREFIX + "_P5_check")
+        self.assertEqual(
+            row["text"], "not checked (debt_yield not computed)",
+        )
+        self.assertIsNone(row["ok"])
 
 
 if __name__ == "__main__":
