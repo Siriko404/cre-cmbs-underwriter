@@ -1,0 +1,1 @@
+Loan 6 balance is 12 dollars.

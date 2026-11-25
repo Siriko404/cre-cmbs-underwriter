@@ -81,6 +81,8 @@ def _decode_coded(asset) -> None:
 
 
 def _xml_unit(element: str) -> str:
+    if "DebtServiceCoverage" in element:
+        return "x"
     low = element.lower()
     if "percentage" in low:
         return "ratio"
@@ -94,6 +96,9 @@ def _xml_unit(element: str) -> str:
 
 
 def _xml_rows_for_asset(run_dir: Path, asset_str: str):
+    asset_str = str(asset_str)
+    if asset_str.upper().startswith("L"):
+        asset_str = asset_str[1:]
     abs_dir = run_dir / "sources" / "abs"
     files = sorted(abs_dir.glob("*.xml"))
     if not files:
@@ -103,9 +108,11 @@ def _xml_rows_for_asset(run_dir: Path, asset_str: str):
     for path in files:
         parsed = loans.parse(path)
         if asset_str not in parsed:
-            raise errors.StepFailed(
-                "check",
-                "Asset '{0}' not found in {1}".format(asset_str, path.name),
+            available = ", ".join(sorted(parsed.keys()))
+            raise errors.UserStop(
+                "Asset '{0}' not found. Available assets: {1}.".format(
+                    asset_str, available
+                )
             )
         asset = parsed[asset_str]
         _decode_coded(asset)
@@ -167,15 +174,20 @@ def _convert_xml_row(row: dict, asset_str, file_as_of: dict) -> dict:
 
 
 def _prospectus_as_of(run_dir: Path, request: dict, manifest) -> str:
+    candidates = []
     if isinstance(manifest, dict):
+        candidates.append(manifest.get("prospectus_date"))
+        candidates.append(manifest.get("prospectus_filing_date"))
+        candidates.append(manifest.get("prospectus_as_of"))
         pros = manifest.get("prospectus")
         if isinstance(pros, dict):
             for key in ("filing_date", "date", "as_of", "reporting_date"):
-                if pros.get(key):
-                    return str(pros.get(key))
-        if isinstance(pros, str) and pros:
-            # try sibling manifest? no date available
-            pass
+                candidates.append(pros.get(key))
+    for key in ("prospectus_date", "prospectus_filing_date", "prospectus_as_of", "filing_date"):
+        candidates.append(request.get(key))
+    for c in candidates:
+        if c is not None and str(c).strip() != "":
+            return str(c)
     if request.get("as_of") is not None:
         return str(request.get("as_of"))
     return ""
@@ -183,6 +195,8 @@ def _prospectus_as_of(run_dir: Path, request: dict, manifest) -> str:
 
 def _loan_mode(run_dir: Path, request: dict, now):
     asset_str = str(request.get("asset"))
+    if asset_str.upper().startswith("L"):
+        asset_str = asset_str[1:]
     manifest = _load_json(run_dir / "sources" / "manifest.json", missing_ok=True)
     prospectus = None
     if isinstance(manifest, dict):
@@ -212,6 +226,11 @@ def _loan_mode(run_dir: Path, request: dict, now):
     for r in ai_rows_raw:
         if not isinstance(r, dict):
             raise errors.StepFailed("check", "malformed rows.json")
+        value = r.get("value")
+        if isinstance(value, bool):
+            pass
+        elif isinstance(value, (int, float)):
+            value = Decimal(str(value))
         ai_text_rows.append({
             "id": r.get("id"),
             "kind": "text",
@@ -220,7 +239,7 @@ def _loan_mode(run_dir: Path, request: dict, now):
             "quote": r.get("quote"),
             "printed": r.get("printed"),
             "scale": r.get("scale"),
-            "value": r.get("value"),
+            "value": value,
             "column": r.get("column"),
         })
 

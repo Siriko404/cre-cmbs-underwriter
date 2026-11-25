@@ -1,0 +1,1 @@
+{"mode": "loan", "asset": "6", "rows": [{"id": "L6_appraised_value", "field": "appraised_value", "passage_id": "P1", "file": "sources/prospectus/lines.txt", "lines_ref": 1, "quote": "Loan 6 balance is 12 dollars.", "printed": "12", "scale": 1, "value": 12, "column": null}]}
