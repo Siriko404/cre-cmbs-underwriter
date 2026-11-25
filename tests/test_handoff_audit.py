@@ -37,6 +37,18 @@ class FmtTests(unittest.TestCase):
             handoff.user("2.26x", "L6_dscr"), "2.26x (user-stated) [L6_dscr]"
         )
 
+    def test_fmt_rounds_half_up(self):
+        self.assertEqual(handoff.fmt("x", Decimal("2.265")), "2.27x")
+        self.assertEqual(handoff.fmt("pct", Decimal("0.6545")), "65.5%")
+
+    def test_fmt_negatives_per_g7(self):
+        self.assertEqual(handoff.fmt("x", Decimal("-0.5")), "-0.50x")
+        self.assertEqual(
+            handoff.fmt("money", Decimal("-100000"), "USD"), "-100,000 USD"
+        )
+        self.assertEqual(handoff.fmt("count", Decimal("-12")), "-12")
+        self.assertEqual(handoff.fmt("year", Decimal("-2032")), "-2032")
+
     def test_non_figures_exposed_as_patterns(self):
         self.assertTrue(handoff.NON_FIGURES)
         self.assertTrue(
@@ -120,6 +132,51 @@ class AuditTests(unittest.TestCase):
             ["data row L6_y missing class or source"],
         )
 
+    def test_signed_figures_audited(self):
+        self.assertEqual(
+            handoff.audit("Coupon -5.0%", [], []),
+            ["uncited number -5.0% on line 1"],
+        )
+        self.assertEqual(
+            handoff.audit("Coupon -5.0% [L6_c]", [], [calc("L6_c", "-0.08")]),
+            ["mismatch -5.0% vs L6_c=-0.08"],
+        )
+        self.assertEqual(
+            handoff.audit("Shock -10% and -20% plus +50 bp", [], []), []
+        )
+
+    def test_negative_fmt_output_round_trips(self):
+        cases = [
+            ("x", "-2.2647", None, "-2.2647"),
+            ("money", "-1000", "USD", "-1000"),
+            ("count", "-12", None, "-12"),
+            ("year", "-2032", None, "-2032"),
+            ("pct", "-0.0805", None, "-0.0805"),
+        ]
+        for style, value, currency, stored in cases:
+            with self.subTest(style=style):
+                printed = handoff.fmt(style, Decimal(value), currency)
+                self.assertEqual(
+                    handoff.audit(handoff.cite(printed, "L6_v"), [], [calc("L6_v", stored)]),
+                    [],
+                )
+
+    def test_nearest_following_tag_pairs(self):
+        self.assertEqual(
+            handoff.audit(
+                "DSCR is 2.26x for the loan [L6_dscr]",
+                [], [calc("L6_dscr", "2.2647")],
+            ),
+            [],
+        )
+
+    def test_pairing_is_per_table_cell(self):
+        md = "| A 999.9 | B 2.26x [L6_dscr] |"
+        self.assertEqual(
+            handoff.audit(md, [], [calc("L6_dscr", "2.2647")]),
+            ["uncited number 999.9 on line 1"],
+        )
+
     def test_address_needs_filed_quote(self):
         row = data("L6_quote", None, cls="filed", source="prospectus", quote="123 Main Street")
         allowed = "Address 123 Main Street [L6_quote]"
@@ -129,6 +186,13 @@ class AuditTests(unittest.TestCase):
             handoff.audit(bare, [row], []),
             ["uncited number 123 on line 1"],
         )
+
+    def test_address_exempt_when_quote_contains_segment(self):
+        row = data(
+            "L6_quote", None, cls="filed", source="prospectus",
+            quote="123 Main Street, Suite 400",
+        )
+        self.assertEqual(handoff.audit("123 Main Street [L6_quote]", [row], []), [])
 
 
 if __name__ == "__main__":

@@ -3,21 +3,23 @@
 from __future__ import annotations
 
 import re
-from decimal import Decimal, DecimalException
+from decimal import Decimal, DecimalException, ROUND_HALF_UP
 
 from .rows import fmt_decimal
 
 _ID_BODY = r"[A-Za-z0-9_]+"
 _CITATION = re.compile(r"\[(" + _ID_BODY + r")\]")
-_ADJACENT = re.compile(r"\s*(?:\(user-stated\)\s*)?\[(" + _ID_BODY + r")\]")
 
 NON_FIGURES = [
     re.compile(r"\d{4}-\d{2}-\d{2}"),
     re.compile(r"\d{2}-\d{2}-\d{4}"),
     re.compile(r"\brule line \d+\b"),
     re.compile(r"\bTable \d+(?:\.\d+)*\b"),
-    re.compile(r"[+-]\d+(?:\.\d+)?\s*bp\b"),
-    re.compile(r"[+-]\d+(?:\.\d+)?%"),
+    re.compile(r"-10%"),
+    re.compile(r"-20%"),
+    re.compile(r"\+50 bp"),
+    re.compile(r"\+100 bp"),
+    re.compile(r"\+200 bp"),
     re.compile(r"\b\d+\s+CFR\s+\d+\b"),
     re.compile(r"\bSection \d+\b"),
     re.compile(r"\bP\d+\b"),
@@ -32,7 +34,7 @@ _ADDRESS = re.compile(
     r"Suite|Ste|Floor|Fl)\b"
 )
 _FIGURE = re.compile(
-    r"(?<![\w.])(?P<num>\d[\d,]*(?:\.\d+)?)"
+    r"(?<![\w.+-])(?P<sign>[+-]?)(?P<num>\d[\d,]*(?:\.\d+)?)"
     r"(?P<suffix>\s*(?:x|%|[A-Z]{3}))?"
 )
 
@@ -41,17 +43,20 @@ def fmt(style: str, value: Decimal, currency: str | None = None) -> str:
     """Render a figure in one of the handoff display styles."""
     number = value if isinstance(value, Decimal) else Decimal(str(value))
     if style == "x":
-        return f"{number.quantize(Decimal('0.01'))}x"
+        return f"{number.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)}x"
     if style == "pct":
-        return f"{(number * 100).quantize(Decimal('0.1'))}%"
+        scaled = (number * 100).quantize(Decimal("0.1"), rounding=ROUND_HALF_UP)
+        return f"{scaled}%"
     if style == "pct2":
-        return f"{(number * 100).quantize(Decimal('0.01'))}%"
+        scaled = (number * 100).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+        return f"{scaled}%"
     if style == "money":
         if not currency:
             raise ValueError("money style requires a currency code")
-        return f"{number:,.0f} {currency}"
+        rounded = number.quantize(Decimal("1"), rounding=ROUND_HALF_UP)
+        return f"{rounded:,.0f} {currency}"
     if style in ("year", "count"):
-        return str(int(number))
+        return str(int(number.quantize(Decimal("1"), rounding=ROUND_HALF_UP)))
     raise ValueError(f"unknown style {style!r}")
 
 
@@ -69,9 +74,11 @@ def _decimals(text: str) -> int:
     return len(text.split(".", 1)[1])
 
 
-def _figure_value(num_text: str, suffix: str):
+def _figure_value(num_text: str, suffix: str, sign: str = ""):
     """Normalize a printed figure and return (value, tolerance)."""
     number = Decimal(num_text.replace(",", ""))
+    if sign == "-":
+        number = -number
     digits = _decimals(num_text)
     if suffix.strip() == "%":
         number /= Decimal(100)
@@ -100,14 +107,25 @@ def _overlaps(a, b) -> bool:
     return a[0] < b[1] and a[1] > b[0]
 
 
+def _next_tag(tags, position):
+    for tag in tags:
+        if tag[1] >= position:
+            return tag
+    return None
+
+
 def _filed_quote_line(line: str, data_rows) -> bool:
+    without_tags = _CITATION.sub(" ", line).strip()
     for row in data_rows:
         if row.get("class") != "filed":
             continue
         quote = row.get("quote")
         if not isinstance(quote, str) or not quote.strip():
             continue
-        if quote.strip() in line and f"[{row.get('id')}]" in line:
+        if f"[{row.get('id')}]" not in line:
+            continue
+        text = quote.strip()
+        if text in without_tags or (without_tags and without_tags in text):
             return True
     return False
 
@@ -131,50 +149,54 @@ def audit(md: str, data_rows, calcs_rows) -> list[str]:
             problems.append(f"data row {row.get('id')} missing class or source")
 
     for line_number, line in enumerate(md.splitlines(), start=1):
-        citations = [match.group(1) for match in _CITATION.finditer(line)]
-        for row_id in citations:
-            if row_id != "cited" and row_id not in index:
-                problems.append(f"unknown row {row_id}")
+        segments = line.split("|") if "|" in line else [line]
+        for segment in segments:
+            tags = [(match.group(1), match.start(), match.end())
+                    for match in _CITATION.finditer(segment)]
+            for row_id, _, _ in tags:
+                if row_id != "cited" and row_id not in index:
+                    problems.append(f"unknown row {row_id}")
 
-        masked = _spans(line, NON_FIGURES)
-        if _filed_quote_line(line, data_rows):
-            masked.extend(_spans(line, [_ADDRESS]))
+            masked = _spans(segment, NON_FIGURES)
+            if _filed_quote_line(segment, data_rows):
+                masked.extend(_spans(segment, [_ADDRESS]))
 
-        for match in _FIGURE.finditer(line):
-            span = (match.start(), match.end())
-            if any(_overlaps(span, other) for other in masked):
-                continue
-            printed = match.group(0).strip()
-            adjacent = _ADJACENT.match(line, match.end())
-            if adjacent is None:
-                problems.append(f"uncited number {printed} on line {line_number}")
-                continue
-            row_id = adjacent.group(1)
-            if row_id == "cited":
-                continue
-            row = index.get(row_id)
-            if row is None:
-                continue
-            value = _row_value(row)
-            if value is None:
-                continue
-            normalized, tolerance = _figure_value(
-                match.group("num"), match.group("suffix") or ""
-            )
-            if abs(normalized - value) > tolerance:
-                problems.append(
-                    f"mismatch {printed} vs {row_id}={fmt_decimal(value)}"
-                )
-
-        for row_id in citations:
-            if row_id == "cited":
-                continue
-            row = index.get(row_id)
-            if row is None or row.get("class") != "user":
-                continue
-            if "[cited]" in line:
-                problems.append(f"user row {row_id} printed as [cited]")
-            elif "(user-stated)" not in line:
-                problems.append(f"user row {row_id} printed without (user-stated)")
+            for match in _FIGURE.finditer(segment):
+                span = (match.start(), match.end())
+                if any(_overlaps(span, other) for other in masked):
+                    continue
+                printed = match.group(0).strip()
+                tag = _next_tag(tags, span[1])
+                if tag is None:
+                    problems.append(f"uncited number {printed} on line {line_number}")
+                    continue
+                if tag[0] == "cited":
+                    row_tag = _next_tag(tags, tag[2])
+                    if row_tag is None:
+                        continue
+                else:
+                    row_tag = tag
+                row_id, tag_start = row_tag[0], row_tag[1]
+                label_text = segment[span[1]:tag_start]
+                row = index.get(row_id)
+                if row is None:
+                    continue
+                value = _row_value(row)
+                if value is not None:
+                    normalized, tolerance = _figure_value(
+                        match.group("num"), match.group("suffix") or "",
+                        match.group("sign"),
+                    )
+                    if abs(normalized - value) > tolerance:
+                        problems.append(
+                            f"mismatch {printed} vs {row_id}={fmt_decimal(value)}"
+                        )
+                if row.get("class") == "user":
+                    if "[cited]" in label_text:
+                        problems.append(f"user row {row_id} printed as [cited]")
+                    elif "(user-stated)" not in label_text:
+                        problems.append(
+                            f"user row {row_id} printed without (user-stated)"
+                        )
 
     return problems

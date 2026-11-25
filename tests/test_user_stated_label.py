@@ -29,6 +29,23 @@ class UserStatedLabelTests(unittest.TestCase):
             ["user row prop_occupancy printed as [cited]"],
         )
 
+    def _pair_rows(self):
+        return [
+            rows.data_row("prop_a", Decimal("0.90"), "%", "user", "s", "l", "q", ""),
+            rows.data_row("prop_b", Decimal("0.80"), "%", "user", "s", "l", "q", ""),
+        ]
+
+    def test_labels_are_per_figure_not_line_wide(self):
+        md = "A 90.0% [prop_a] B 80.0% (user-stated) [prop_b]"
+        self.assertEqual(
+            handoff.audit(md, self._pair_rows(), []),
+            ["user row prop_a printed without (user-stated)"],
+        )
+
+    def test_unrelated_cited_marker_does_not_reject(self):
+        md = "A 90.0% (user-stated) [prop_a] X 5.0x [cited]"
+        self.assertEqual(handoff.audit(md, self._pair_rows(), []), [])
+
 
 if __name__ == "__main__":
     unittest.main()
