@@ -191,8 +191,6 @@ def _prospectus_as_of(run_dir: Path, request: dict, manifest) -> str:
     for c in candidates:
         if c is not None and str(c).strip() != "":
             return str(c)
-    if request.get("as_of") is not None:
-        return str(request.get("as_of"))
     return ""
 
 

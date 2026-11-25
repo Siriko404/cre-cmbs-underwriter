@@ -150,6 +150,7 @@ class CheckLoanTests(unittest.TestCase):
                 data = list(csv.DictReader(f))
             row = [r for r in data if r["id"] == "L6_appraised_value"][0]
             self.assertEqual(row["value"], "12")
+            self.assertEqual(row["as_of"], "2026-10-15")
 
 
 class CheckPropertyTests(unittest.TestCase):
