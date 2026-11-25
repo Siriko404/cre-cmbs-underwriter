@@ -2,13 +2,10 @@
 
 from __future__ import annotations
 
-import re
 from decimal import Decimal
 
 from . import policy as policy_mod
 from . import rows
-
-_MONTH_SUFFIX = re.compile(r"_M(\d{6})$")
 
 DECLINE_FLAGS = (
     ("dscr_below_floor", 1),
@@ -35,24 +32,9 @@ DEFAULT_OUTCOMES = (
 )
 
 
-def _iter_rows(value):
-    if value is None:
-        return
-    if isinstance(value, dict):
-        if isinstance(value.get("id"), str) or "kind" in value:
-            yield value
-            return
-        for item in value.values():
-            yield from _iter_rows(item)
-        return
-    if isinstance(value, (list, tuple)):
-        for item in value:
-            yield from _iter_rows(item)
-
-
 def _row_map(source):
     result = {}
-    for row in _iter_rows(source):
+    for row in rows.iter_rows(source):
         row_id = row.get("id")
         if isinstance(row_id, str):
             result[row_id] = row
@@ -62,9 +44,9 @@ def _row_map(source):
 def _latest_month(row_map):
     months = []
     for row_id in row_map:
-        match = _MONTH_SUFFIX.search(row_id)
-        if match is not None:
-            months.append(match.group(1))
+        month = rows.month_from_id(row_id)
+        if month is not None:
+            months.append(month)
     return max(months) if months else None
 
 

@@ -91,6 +91,9 @@ class FlagsTests(unittest.TestCase):
                     self.assertIn(row_id, found, case)
                     row = found[row_id]
                     self.assertEqual(row["kind"], "note", row_id)
+                    self.assertEqual(
+                        row["policy_line"], "F{0}".format(number), row_id
+                    )
                     self.assertIsNone(row["value"], row_id)
                     self.assertIn(
                         row["text"], ("raised", "not raised", "not reported"),
@@ -122,6 +125,46 @@ class FlagsTests(unittest.TestCase):
         row = found["{0}_F6_M{1}".format(PREFIX, MONTH)]
         self.assertFalse(row["raised"])
         self.assertEqual(row["text"], "not raised")
+
+    def test_f6_date_fallback_without_status_row(self):
+        for case, expected in (
+            ("f6_special_servicing", True),
+            ("returned_special_servicing", False),
+        ):
+            with self.subTest(case=case):
+                source = [
+                    row for row in rows_for_case(case, PREFIX, MONTH)
+                    if row.get("kind") == "xml"
+                ]
+                self.assertNotIn(
+                    "{0}_special_servicing".format(PREFIX),
+                    [row["id"] for row in source],
+                )
+                found = by_id(
+                    cre_book.flags(PREFIX, {MONTH: source}, POLICY, "loan")
+                )
+                row = found["{0}_F6_M{1}".format(PREFIX, MONTH)]
+                self.assertEqual(row["raised"], expected, case)
+                self.assertEqual(
+                    row["text"], "raised" if expected else "not raised"
+                )
+
+    def test_f6_status_row_takes_precedence_over_dates(self):
+        source = [
+            row for row in rows_for_case("f6_special_servicing", PREFIX, MONTH)
+            if row.get("kind") == "xml"
+        ]
+        status = rows.note(
+            "{0}_special_servicing".format(PREFIX), "special servicing not active",
+            [], "", "",
+        )
+        status.update({"active": False})
+        source.append(status)
+        found = by_id(
+            cre_book.flags(PREFIX, {MONTH: source}, POLICY, "loan")
+        )
+        row = found["{0}_F6_M{1}".format(PREFIX, MONTH)]
+        self.assertFalse(row["raised"])
 
     def test_modification_code_raises_f7(self):
         found = by_id(self.results["f7_modification_code"])
@@ -161,10 +204,12 @@ class FlagsTests(unittest.TestCase):
             first = found["{0}_F{1}_changed_M202609".format(PREFIX, number)]
             self.assertEqual(first["text"], "not reported")
             self.assertIsNone(first["changed"])
+            self.assertEqual(first["policy_line"], "F{0}".format(number))
             later = found["{0}_F{1}_changed_M202610".format(PREFIX, number)]
             self.assertEqual(
                 later["text"], "changed" if number == 3 else "unchanged"
             )
+            self.assertEqual(later["policy_line"], "F{0}".format(number))
 
     def test_loan_mode_has_no_changed_rows(self):
         found = by_id(self.results["f1_dscr_below"])

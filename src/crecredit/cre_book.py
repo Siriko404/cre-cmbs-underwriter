@@ -20,9 +20,9 @@ FLAG_NAMES = (
     ("modified", 7),
 )
 
+_POLICY_FLAG_KEYS = {"maturity_near": "maturity_near_months"}
 _NOT_APPLICABLE = "not applicable (property interview)"
 _NOT_REPORTED = "not reported"
-_MONTH_SUFFIX = re.compile(r"_M(\d{6})$")
 _LOCATOR_MONTH = re.compile(r"@(\d{6})\s*$")
 _DIGITS = re.compile(r"\D")
 
@@ -96,21 +96,6 @@ def _month_key(value):
     return text or None
 
 
-def _iter_rows(value):
-    if value is None:
-        return
-    if isinstance(value, dict):
-        if isinstance(value.get("id"), str) or "kind" in value:
-            yield value
-            return
-        for item in value.values():
-            yield from _iter_rows(item)
-        return
-    if isinstance(value, (list, tuple)):
-        for item in value:
-            yield from _iter_rows(item)
-
-
 def _group_rows(rows_by_month):
     groups = {}
     if isinstance(rows_by_month, dict):
@@ -119,13 +104,12 @@ def _group_rows(rows_by_month):
         items = [(None, rows_by_month)]
     for key, value in items:
         fallback = _month_key(key)
-        for row in _iter_rows(value):
+        for row in rows.iter_rows(value):
             locator = row.get("locator")
             match = _LOCATOR_MONTH.search(str(locator)) if locator else None
             month = match.group(1) if match else None
             if month is None:
-                match = _MONTH_SUFFIX.search(str(row.get("id") or ""))
-                month = match.group(1) if match else None
+                month = rows.month_from_id(row.get("id"))
             if month is None:
                 month = fallback
             if month is not None:
@@ -139,7 +123,7 @@ def _row_map(month_rows):
         row_id = row.get("id")
         if not isinstance(row_id, str):
             continue
-        base = _MONTH_SUFFIX.sub("", row_id)
+        base = rows.strip_month_suffix(row_id)
         result[base] = row
         if base != row_id:
             result[row_id] = row
@@ -366,8 +350,17 @@ def _evaluate(name, row_map, prefix, policy, mode, as_of):
     return _result(modified, _word(modified), refs)
 
 
-def _flag_row(prefix, number, month, result):
-    policy_line = FLAG_NAMES[number - 1][0]
+def _policy_flag_id(policy, name, number):
+    key = _POLICY_FLAG_KEYS.get(name, name)
+    flags = policy.get("flags", {}) if isinstance(policy, dict) else {}
+    node = flags.get(key, {})
+    if isinstance(node, dict) and node.get("id"):
+        return node["id"]
+    return "F{0}".format(number)
+
+
+def _flag_row(prefix, number, month, result, policy):
+    policy_line = _policy_flag_id(policy, FLAG_NAMES[number - 1][0], number)
     row = rows.note(
         "{0}_F{1}_M{2}".format(prefix, number, month),
         result["text"], result["refs"], "", policy_line,
@@ -376,8 +369,8 @@ def _flag_row(prefix, number, month, result):
     return row
 
 
-def _changed_row(prefix, number, month, current, previous):
-    policy_line = FLAG_NAMES[number - 1][0]
+def _changed_row(prefix, number, month, current, previous, policy):
+    policy_line = _policy_flag_id(policy, FLAG_NAMES[number - 1][0], number)
     row_id = "{0}_F{1}_changed_M{2}".format(prefix, number, month)
     if previous is None:
         row = rows.note(
@@ -432,7 +425,7 @@ def flags(prefix, rows_by_month, policy, mode, as_of=None):
         current = {}
         for name, number in FLAG_NAMES:
             result = _evaluate(name, row_map, prefix, policy, mode, as_of)
-            row = _flag_row(prefix, number, month, result)
+            row = _flag_row(prefix, number, month, result, policy)
             output.append(row)
             current[name] = row
         if mode == "watch":
@@ -440,7 +433,7 @@ def flags(prefix, rows_by_month, policy, mode, as_of=None):
                 output.append(
                     _changed_row(
                         prefix, number, month,
-                        current[name], previous.get(name),
+                        current[name], previous.get(name), policy,
                     )
                 )
         previous = current
