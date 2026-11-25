@@ -14,6 +14,14 @@ def flatten_fixture(name):
     return prospectus.flatten((FIXTURES / name).read_bytes())
 
 
+def passage_body(text, number):
+    marker = "## P{0} ".format(number)
+    start = text.index(marker)
+    end = text.find("## P", start + len(marker))
+    block = text[start:] if end == -1 else text[start:end]
+    return [line for line in block.splitlines()[1:] if re.match(r"^\d+: ", line)]
+
+
 class FlattenTests(unittest.TestCase):
     def test_flatten_table_rows(self):
         self.assertEqual(
@@ -57,11 +65,13 @@ class CutTests(unittest.TestCase):
         self.assertIn("LOAN #6 Summary", text)
         self.assertIn("6 | Office | 1,000,000", text)
         self.assertIn("## P1 (file: sources/prospectus/lines.txt, lines 4-5)", text)
-        self.assertIn("## P2 (file: sources/prospectus/lines.txt, lines 11-13)", text)
+        self.assertIn("## P2 (file: sources/prospectus/lines.txt, lines 11-14)", text)
         self.assertIn("4: LOAN #6 Summary", text)
         self.assertIn("5: Loan 6 is an office property example with an appraised value.", text)
-        self.assertIn("11: # | Loan | Type | Amount | Note", text)
-        self.assertIn("13: 6 | Office | 1,000,000", text)
+        self.assertEqual(passage_body(text, 2), [
+            "11: # | Loan | Type | Amount | Note",
+            "14: 6 | Office | 1,000,000",
+        ])
         for absent in (
             "LOAN #5 Summary",
             "LOAN #7 Summary",
@@ -99,7 +109,7 @@ class CutTests(unittest.TestCase):
         lines = flatten_fixture("mini_424b2.html")
         text = prospectus.cut(lines, "6", file="custom/lines.txt")
         self.assertIn("## P1 (file: custom/lines.txt, lines 4-5)", text)
-        self.assertIn("## P2 (file: custom/lines.txt, lines 11-13)", text)
+        self.assertIn("## P2 (file: custom/lines.txt, lines 11-14)", text)
 
     def test_no_summary_heading(self):
         lines = flatten_fixture("no_summary.html")
@@ -137,6 +147,16 @@ class CutTests(unittest.TestCase):
             text = prospectus.cut(lines, "6")
             self.assertIn("6 | Office | 1,000,000", text)
             self.assertNotIn("no annex row found for loan 6", text)
+
+    def test_annex_row_search_bounded_to_table(self):
+        lines = [
+            "LOAN #6 Summary", "text", "ANNEX A", "# | A | B | C | D",
+            "5 | Office | 1 | 2 | 3", "Some Later Table",
+            "6 | NotAnAnnexRow | 9 | 9 | 9",
+        ]
+        text = prospectus.cut(lines, "6")
+        self.assertIn("no annex row found for loan 6", text)
+        self.assertNotIn("6 | NotAnAnnexRow | 9 | 9 | 9", text)
 
     def test_annex_start_after_summary_sections(self):
         lines = [

@@ -180,10 +180,14 @@ def _annex_indices(lines: list[str], number: str) -> list[int] | None:
     )
     if header is None:
         return None
+    table_end = next(
+        (i for i in range(header + 1, len(lines)) if not _is_row(lines[i])),
+        len(lines),
+    )
     own = next(
         (
             i
-            for i in range(header + 1, len(lines))
+            for i in range(header + 1, table_end)
             if _is_row(lines[i]) and _first_cell(lines[i]) == number
         ),
         None,
@@ -191,7 +195,7 @@ def _annex_indices(lines: list[str], number: str) -> list[int] | None:
     if own is None:
         return None
     indices = [header, own]
-    for i in range(own + 1, len(lines)):
+    for i in range(own + 1, table_end):
         if _is_row(lines[i]) and _first_cell(lines[i]) == "":
             indices.append(i)
         else:
