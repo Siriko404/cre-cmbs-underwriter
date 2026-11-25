@@ -9,7 +9,7 @@ from datetime import date
 from decimal import Decimal, DecimalException
 from pathlib import Path
 
-from tests.evidence import write_evidence
+from tests.evidence import evidence_path, write_evidence
 
 PASS_RATE = Decimal("0.95")
 AGENTS = ("haiku", "sonnet", "deepseek")
@@ -100,11 +100,41 @@ def _ai04(kept, read, agent):
     result = score(kept, read)
     found = {_loan_of(row.get("id")) for row in kept}
     result["agent"] = agent
-    result["loans"] = len(found)
+    result["loans"] = sorted(found)
     result["pass"] = (
         result["pass"] and found == set(loans) and len(loans) == 3
     )
     return result
+
+
+def _merge_model_parity(agent, score):
+    path = evidence_path("ai04_model_parity")
+    existing = {}
+    if path.exists():
+        try:
+            existing = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            existing = {}
+    agents = dict(existing.get("agents", {}))
+    agents[agent] = score
+    pinned = sorted(json.loads(UNSEEN_SET.read_text(encoding="utf-8"))["ai04_loans"])
+    same_loans = bool(agents) and all(
+        sorted(entry.get("loans", [])) == pinned for entry in agents.values()
+    )
+    complete = all(name in agents for name in AGENTS)
+    each_ok = all(
+        Decimal(str(entry.get("match_rate", 0))) >= PASS_RATE
+        and entry.get("invented") == 0
+        and entry.get("pass") is True
+        for entry in agents.values()
+    )
+    payload = {
+        "agents": agents,
+        "same_loans": same_loans,
+        "pass": complete and same_loans and each_ok,
+    }
+    write_evidence("ai04_model_parity", payload)
+    return payload
 
 
 def main(argv=None):
@@ -115,24 +145,19 @@ def main(argv=None):
     args = parser.parse_args(argv)
     kept, read = _load(args.kept), _read_map(_load(args.read))
     if args.agent:
-        if args.agent not in AGENTS:
+        agent = args.agent.casefold()
+        if agent not in AGENTS:
             parser.error("agent must be one of: " + ", ".join(AGENTS))
-        result = _ai04(kept, read, args.agent)
-        name = "ai04_model_parity"
+        _merge_model_parity(agent, _ai04(kept, read, agent))
     else:
         result = score(kept, read)
-        name = "ai01_prospectus_read"
-    payload = {
-        "case": name,
-        "fields": result["fields"],
-        "match_rate": result["match_rate"],
-        "invented": result["invented"],
-        "pass": result["pass"],
-    }
-    if args.agent:
-        payload["agent"] = result["agent"]
-        payload["loans"] = result["loans"]
-    write_evidence(name, payload)
+        write_evidence("ai01_prospectus_read", {
+            "case": "ai01",
+            "fields": result["fields"],
+            "match_rate": result["match_rate"],
+            "invented": result["invented"],
+            "pass": result["pass"],
+        })
     return 0
 
 
