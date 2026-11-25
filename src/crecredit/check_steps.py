@@ -71,13 +71,32 @@ def _month_str(value) -> str:
     return digits[-6:] if len(digits) >= 6 else digits
 
 
-def _decode_coded(asset) -> None:
+def _row_suffix(month) -> str:
+    if month is None:
+        return ""
+    digits = "".join(ch for ch in str(month) if ch.isdigit())
+    return "_M" + (digits[-6:] if len(digits) >= 6 else digits)
+
+
+def _decode_coded(asset):
+    """Decode every coded field and return entries for the missing row ids."""
     loan = asset.get("loan", {}) if isinstance(asset, dict) else {}
     properties = asset.get("properties", []) if isinstance(asset, dict) else []
-    for container in [loan] + [p for p in properties if isinstance(p, dict)]:
+    fields = abs_mod._load_codes()["fields"]
+    result = []
+    containers = [("loan", None, loan)] + [
+        ("property", index, prop)
+        for index, prop in enumerate(properties) if isinstance(prop, dict)
+    ]
+    for level, index, container in containers:
         for element, raw in list(container.items()):
-            if element in abs_mod._load_codes()["fields"]:
-                abs_mod.decode(element, raw)
+            if element not in fields:
+                continue
+            raw_text = str(raw).strip()
+            description = abs_mod.decode(element, raw_text)
+            if raw_text:
+                result.append((level, index, element, raw_text, description))
+    return result
 
 
 def _xml_unit(element: str) -> str:
@@ -118,14 +137,14 @@ def _xml_rows_for_asset(run_dir: Path, asset_str: str, as_of=None):
                 )
             )
         asset = parsed[asset_str]
-        _decode_coded(asset)
+        decoded = _decode_coded(asset)
         end_raw = asset.get("loan", {}).get("reportingPeriodEndDate")
         if isinstance(end_raw, dict):
             end_raw = end_raw.get("raw_text", end_raw)
         if isinstance(end_raw, str):
             end_raw = end_raw.strip()
         end_date = _as_date(end_raw)
-        parsed_list.append((path, asset, end_date, end_raw))
+        parsed_list.append((path, asset, end_date, end_raw, decoded))
 
     # determine latest by end_date (fallback filename)
     latest_index = 0
@@ -139,10 +158,31 @@ def _xml_rows_for_asset(run_dir: Path, asset_str: str, as_of=None):
     rel_base = run_dir
     all_rows = []
     file_as_of = {}
-    for idx, (path, asset, end_date, end_raw) in enumerate(parsed_list):
+    for idx, (path, asset, end_date, end_raw, decoded) in enumerate(parsed_list):
         rel_path = path.relative_to(run_dir).as_posix()
         month = None if idx == latest_index else end_raw
+        suffix = _row_suffix(month)
         generated = loans.rows_for(run_dir, rel_path, asset_str, asset, month=month)
+        present = {row["id"] for row in generated}
+        for level, index, element, raw_text, description in decoded:
+            if level == "property":
+                row_id = "L{0}_P{1}_{2}{3}".format(
+                    asset_str, index, element, suffix
+                )
+            else:
+                row_id = "L{0}_{1}{2}".format(asset_str, element, suffix)
+            if row_id in present:
+                continue
+            row = {
+                "id": row_id,
+                "kind": "xml", "file": rel_path, "asset_number": asset_str,
+                "level": level, "element": element, "raw_text": raw_text,
+                "value": None, "scale": 1, "decoded": description,
+            }
+            if level == "property":
+                row["property_index"] = index
+            generated.append(row)
+            present.add(row_id)
         # fix file field to relative path (rows_for uses passed file)
         for r in generated:
             r["file"] = rel_path
@@ -171,7 +211,7 @@ def _convert_xml_row(row: dict, asset_str, file_as_of: dict) -> dict:
         "class": "filed",
         "source": file,
         "locator": locator,
-        "quote": row.get("raw_text", ""),
+        "quote": row.get("decoded") or row.get("raw_text", ""),
         "as_of": as_of_iso,
     }
 

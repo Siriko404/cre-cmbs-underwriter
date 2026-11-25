@@ -2,5 +2,6 @@
 <assets>
 <assetNumber>6</assetNumber>
 <reportPeriodEndScheduledLoanBalanceAmount>1010000</reportPeriodEndScheduledLoanBalanceAmount>
-<mostRecentDebtServiceCoverageCode>1</mostRecentDebtServiceCoverageCode>
+<mostRecentDebtServiceCoverageCode>F</mostRecentDebtServiceCoverageCode>
+<reportingPeriodEndDate>2026-08-31</reportingPeriodEndDate>
 </assets>
