@@ -1,7 +1,7 @@
 """FLG-01: ten planted flag cases, labels, property scope and watch changes."""
 
 import unittest
-from datetime import date
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal as D
 
 from crecredit import cre_book, policy, rows
@@ -32,6 +32,26 @@ NAMES = (
 
 def by_id(result):
     return {row["id"]: row for row in result}
+
+
+def prop_f4_rows(maturity=None, value_date=None):
+    result = [rows.derived("prop_dscr", D("1.30"), [], "prop_noi")]
+    if maturity is not None:
+        result.append(rows.data_row(
+            "prop_maturity_date", "", "", "user", "user-stated",
+            "interview:maturity_date", maturity, "2026-10-31",
+        ))
+    if value_date is not None:
+        result.append(rows.data_row(
+            "prop_value_date", "", "", "user", "user-stated",
+            "interview:value_date", value_date, "2026-10-31",
+        ))
+    return result
+
+
+def prop_f4(source, as_of):
+    result = cre_book.flags("prop", {MONTH: source}, POLICY, "property", as_of)
+    return by_id(result)["prop_F4_M{0}".format(MONTH)]
 
 
 def raised_for(result):
@@ -151,6 +171,28 @@ class FlagsTests(unittest.TestCase):
         self.assertEqual(
             [rid for rid in found if "_changed_" in rid], []
         )
+
+    def test_property_f4_counts_from_as_of_not_value_date(self):
+        source = prop_f4_rows(
+            maturity="2035-06-30", value_date="2020-01-01"
+        )
+        row = prop_f4(source, date(2026, 10, 31))
+        self.assertEqual(row["text"], "not raised")
+        self.assertFalse(row["raised"])
+
+    def test_property_f4_defaults_to_today_utc(self):
+        today = datetime.now(timezone.utc).date()
+        try:
+            far = today.replace(year=today.year + 2)
+        except ValueError:
+            far = today.replace(year=today.year + 2, day=28)
+        near = today + timedelta(days=60)
+        self.assertEqual(prop_f4(prop_f4_rows(far.isoformat()), None)["text"],
+                         "not raised")
+        self.assertEqual(prop_f4(prop_f4_rows(near.isoformat()), None)["text"],
+                         "raised")
+        self.assertEqual(prop_f4(prop_f4_rows(), None)["text"], "not reported")
+        self.assertIsNone(prop_f4(prop_f4_rows(), None)["raised"])
 
     def test_evidence_flg01_flags(self):
         matched = sum(

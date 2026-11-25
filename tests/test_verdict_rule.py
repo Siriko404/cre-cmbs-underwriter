@@ -190,6 +190,27 @@ class VerdictRuleTests(unittest.TestCase):
         self.assert_line(baseline, 7)
         self.assert_line(copied, 6)
 
+    def test_missing_or_not_sized_structures_force_line_6(self):
+        not_sized = clean_rows(dscr="1.30", s1="5000000", s2="6000000")
+        verdict, _ = evaluate(not_sized)
+        self.assert_line(verdict, 6)
+
+        notes = [
+            rows.note("L6_S1_amount", "not sized (NOI not positive)", []),
+            rows.note("L6_S2_amount", "not sized (NOI not positive)", []),
+        ]
+        noted = [
+            row for row in clean_rows(dscr="1.30")
+            if row.get("id") not in ("L6_S1_amount", "L6_S2_amount")
+        ] + notes
+        self.assert_line(evaluate(noted)[0], 6)
+
+        absent = [
+            row for row in clean_rows(dscr="1.30")
+            if row.get("id") not in ("L6_S1_amount", "L6_S2_amount")
+        ]
+        self.assert_line(evaluate(absent)[0], 6)
+
     def test_evidence_vrd01_verdict_rule(self):
         fixtures = (
             rows_for_case("liquidated", PREFIX, MONTH),

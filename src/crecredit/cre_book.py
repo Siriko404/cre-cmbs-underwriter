@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import re
-from datetime import date
+from datetime import date, datetime, timezone
 from decimal import Decimal, DecimalException
 
 from . import abs as abs_mod
@@ -325,10 +325,9 @@ def _evaluate(name, row_map, prefix, policy, mode, as_of):
         maturity = _date_of(maturity_row)
         if mode == "property":
             start_row = None
-            start = as_of
+            start = _parse_date(as_of)
             if start is None:
-                start_row = row_map.get("{0}_value_date".format(prefix))
-                start = _date_of(start_row)
+                start = datetime.now(timezone.utc).date()
         else:
             start_row = row_map.get("{0}_reportingPeriodEndDate".format(prefix))
             start = _date_of(start_row)

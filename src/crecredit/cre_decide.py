@@ -205,17 +205,16 @@ def decide(prefix, rows, policy, mode):
         conditions.append("LTV not computed")
     elif ltv > policy_mod.value(policy, "desk_ltv_limit"):
         conditions.append("LTV above desk limit")
-    if amount_rows:
-        balance = _number(balance_row)
-        if balance is not None:
-            sized = any(
-                row.get("kind") == "derived"
-                and _number(row) is not None
-                and _number(row) >= balance
-                for row in amount_rows
-            )
-            if not sized:
-                conditions.append("neither structure sized at or above the balance")
+    balance = _number(balance_row)
+    sized = any(
+        row.get("kind") == "derived"
+        and balance is not None
+        and _number(row) is not None
+        and _number(row) >= balance
+        for row in amount_rows
+    )
+    if not sized:
+        conditions.append("neither structure sized at or above the balance")
     if conditions:
         return _emit(prefix, 6, condition_refs, _outcome_text(policy, 6))
     return _emit(prefix, 7, condition_refs, _outcome_text(policy, 7))
