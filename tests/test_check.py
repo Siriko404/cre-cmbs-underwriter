@@ -132,6 +132,8 @@ class CheckLoanTests(unittest.TestCase):
     def test_xml_dscr_unit_x(self):
         # synthetic: no DSCR element in minimal; unit logic tested via helper
         self.assertEqual(check_steps._xml_unit("mostRecentDebtServiceCoverageNetOperatingIncomePercentage"), "x")
+        self.assertEqual(check_steps._xml_unit("debtServiceCoverageNetOperatingIncomeSecuritizationPercentage"), "x")
+        self.assertEqual(check_steps._xml_unit("mostRecentDebtServiceCoverageCode"), "")
         self.assertEqual(check_steps._xml_unit("mostRecentPhysicalOccupancyPercentage"), "ratio")
 
     def test_prospectus_decimal_value(self):
@@ -220,7 +222,6 @@ class CheckPropertyTests(unittest.TestCase):
                     code = failclosed.main_wrapper("check", lambda: check_steps.run(), run)
                     self.assertEqual(code, 1, p.name)
                     failed = (run / "FAILED.md").read_text()
-                    self.assertIn("rows.json" if False else "", failed) if False else None
                     # reason contains message
                     if expected_msg:
                         self.assertIn(expected_msg.split("\n")[0], failed)
@@ -242,12 +243,11 @@ class CheckPropertyTests(unittest.TestCase):
             with temp_workdir() as tmp:
                 run = self._setup(tmp, data, confirmed=True, request_answers=None)
                 if is_error:
-                    with self.assertRaises(errors.UserStop) as ctx:
-                        check_steps.run()
-                    if expected_msg:
-                        self.assertEqual(str(ctx.exception), expected_msg)
+                    code = failclosed.main_wrapper("check", lambda: check_steps.run(), run)
+                    self.assertEqual(code, 2, p.name)
                 else:
-                    check_steps.run()
+                    code = failclosed.main_wrapper("check", lambda: check_steps.run(), run)
+                    self.assertEqual(code, 0, p.name)
                     self.assertTrue((run / "data.csv").exists())
 
         write_evidence("int02_validation", {
