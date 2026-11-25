@@ -335,5 +335,44 @@ class LoansTests(unittest.TestCase):
         self.assertTrue(basis["text"].startswith("period"))
 
 
+class InvalidNoteTests(unittest.TestCase):
+    def test_invalid_date_note_names_element(self):
+        xml = make_xml(
+            {"totalScheduledPrincipalInterestDueAmount": "100"},
+            [{"mostRecentDebtServiceCoverageCode": "F",
+              "mostRecentNetOperatingIncomeAmount": "1000",
+              "mostRecentDebtServiceAmount": "1200",
+              "mostRecentFinancialsStartDate": "13/10/2026",
+              "mostRecentFinancialsEndDate": "2026-12-31",
+              "netOperatingIncomeSecuritizationAmount": "1000"}],
+            asset_number="6",
+        )
+        path, parsed = _parse(xml)
+        asset = parsed["6"]
+        rows = loans.rows_for(path.parent, path.name, "6", asset)
+        result = loans.annualization("L6", rows, Decimal(1))
+        notes = [r for r in result if r["kind"] == "note"]
+        self.assertTrue(any("mostRecentFinancialsStartDate" in (r.get("text", "") + " " + " ".join(r.get("refs", []))) for r in notes))
+
+    def test_invalid_bool_note_names_element(self):
+        xml = make_xml(
+            {"interestOnlyIndicator": "maybe",
+             "scheduledPrincipalAmount": "0",
+             "reportPeriodEndScheduledLoanBalanceAmount": "100",
+             "scheduledPrincipalBalanceSecuritizationAmount": "100",
+             "originalAmortizationTermNumber": "0",
+             "modifiedIndicator": "false",
+             "reportPeriodModificationIndicator": "false"},
+            [{}],
+            asset_number="6",
+        )
+        path, parsed = _parse(xml)
+        asset = parsed["6"]
+        rows = loans.rows_for(path.parent, path.name, "6", asset)
+        result = loans.split("L6", rows, [], CODES, date(2026, 10, 26))
+        notes = [r for r in result if r["kind"] == "note"]
+        self.assertTrue(any("interestOnlyIndicator" in (r.get("text", "") + " " + " ".join(r.get("refs", []))) for r in notes))
+
+
 if __name__ == "__main__":
     unittest.main()

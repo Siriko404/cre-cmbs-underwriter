@@ -415,7 +415,9 @@ def aggregate(prefix, rows, codes=None):
     filled = _filled(properties, indices)
 
     # Consolidated handling (code checked before single-filled)
-    if "consolidated" in description.lower():
+    if "consolidated" in description.lower() or (
+        len(indices) == 1 and len(filled) == 1
+    ):
         if len(filled) == 1:
             result.extend(_single(properties, filled[0], prefix))
             return result
@@ -579,7 +581,10 @@ def annualization(prefix, rows, whole_share):
     if share is None or share <= 0:
         return unclear("annualization unclear")
     if months is None or months <= 0:
-        return unclear("annualization unclear (financial period missing)")
+        return unclear(
+            "annualization unclear (financial period missing: "
+            "mostRecentFinancialsStartDate)"
+        )
 
     denominator = Decimal(12) * total * share
     ratio = ds / denominator
@@ -645,8 +650,14 @@ def _whole_balance_usable(loan, file_date):
     reasons = []
     interest_only = loan.get("interestOnlyIndicator")
     io_raw = interest_only.get("raw_text") if isinstance(interest_only, dict) else interest_only
-    if parse_bool(str(io_raw).strip() if io_raw is not None else None) is not True:
-        reasons.append("the loan is not interest-only")
+    io_parsed = parse_bool(str(io_raw).strip() if io_raw is not None else None)
+    if io_parsed is not True:
+        if io_raw is not None and io_parsed is None:
+            reasons.append(
+                "the loan is not interest-only (interestOnlyIndicator)"
+            )
+        else:
+            reasons.append("the loan is not interest-only")
     principal = _row_decimal(loan.get("scheduledPrincipalAmount"))
     if not _zero_or_none(principal):
         reasons.append("scheduled principal is not zero")
@@ -663,7 +674,18 @@ def _whole_balance_usable(loan, file_date):
         origination_raw = origination_row.get("raw_text") if isinstance(origination_row, dict) else origination_row
         origination = parse_date(origination_raw)
         if io_term is None or origination is None or file_date is None:
-            reasons.append("the interest-only term is not verified unexpired")
+            if origination is None and origination_raw is not None:
+                reasons.append(
+                    "the interest-only term is not verified unexpired "
+                    "(originationDate)"
+                )
+            elif io_term is None:
+                reasons.append(
+                    "the interest-only term is not verified unexpired "
+                    "(originalInterestOnlyTermNumber)"
+                )
+            else:
+                reasons.append("the interest-only term is not verified unexpired")
         elif file_date >= _add_months(origination, io_term):
             reasons.append("the interest-only term has expired")
     modified = loan.get("modifiedIndicator")
@@ -806,17 +828,27 @@ def status(prefix, rows, codes):
     period_modified_row = loan.get("reportPeriodModificationIndicator")
     modification_code_row = loan.get("modificationCode")
     modified = False
-    for row in (modified_row, period_modified_row):
+    modified_invalid = False
+    for row, element in (
+        (modified_row, "modifiedIndicator"),
+        (period_modified_row, "reportPeriodModificationIndicator"),
+    ):
         if isinstance(row, dict):
-            if parse_bool(str(row.get("raw_text", "")).strip()) is True:
+            parsed = parse_bool(str(row.get("raw_text", "")).strip())
+            if parsed is True:
                 modified = True
+            elif parsed is None and str(row.get("raw_text", "")).strip() != "":
+                modified_invalid = True
     if isinstance(modification_code_row, dict) and str(modification_code_row.get("raw_text", "")).strip() != "":
         modified = True
     modified_refs = [
         row["id"] for row in (modified_row, period_modified_row, modification_code_row)
         if isinstance(row, dict)
     ]
-    modified_text = "modified" if modified else "not modified"
+    if modified_invalid and not modified:
+        modified_text = "not computed (invalid boolean: modifiedIndicator)"
+    else:
+        modified_text = "modified" if modified else "not modified"
     result.append(_note(
         "{0}_modified".format(prefix), modified_text, modified_refs,
         modified=bool(modified), value_bool=bool(modified),
