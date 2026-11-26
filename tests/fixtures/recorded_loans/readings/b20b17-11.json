@@ -1,0 +1,66 @@
+{
+  "mode": "loan",
+  "asset": "11",
+  "rows": [
+    {
+      "id": "L11_whole_cutoff_balance",
+      "field": "whole_cutoff_balance",
+      "passage_id": "P11",
+      "file": "sources/prospectus/lines.txt",
+      "lines_ref": 8309,
+      "quote": "11 | CREFI | The Westin Book Cadillac | 77,000,000 | 1.78 | 56.6% | 12.7% |  |  |  | 82.9% | 192.26 | 159.34 | 79.1% | 205.00 | 162.21 | 77.6% | 204.17 | 158.43 | 77.6% | 204.17 | 158.43 | 11",
+      "printed": "77,000,000",
+      "scale": 1,
+      "value": 77000000,
+      "column": null
+    },
+    {
+      "id": "L11_dscr_uw_ps",
+      "field": "dscr_uw_ps",
+      "passage_id": "P5",
+      "file": "sources/prospectus/lines.txt",
+      "lines_ref": 7266,
+      "quote": "11 | CREFI | The Westin Book Cadillac | 38,738,364 | 28,954,151 | 9,784,213 | 1,549,535 | 8,234,678 | 2.12 | 1.78 | 12.7% | 10.7% | Fee |  |  | 12/31/2032",
+      "printed": "1.78",
+      "scale": 1,
+      "value": 1.78,
+      "column": null
+    },
+    {
+      "id": "L11_appraised_value",
+      "field": "appraised_value",
+      "passage_id": "P2",
+      "file": "sources/prospectus/lines.txt",
+      "lines_ref": 6748,
+      "quote": "11 | CREFI | The Westin Book Cadillac | 12/31/19 | 136,000,000 | 11/25/19 | 56.6% | 32,000,000 | 169,978 | 32,000,000 | 169,978 | 3.4% | No | No | 4.39000 | 0.04043 | 4.34957 | Actual/360 | 160,054.52 | 1,920,654.30 | 01/22/20 | 03/01/20",
+      "printed": "136,000,000",
+      "scale": 1,
+      "value": 136000000,
+      "column": null
+    },
+    {
+      "id": "L11_appraisal_date",
+      "field": "appraisal_date",
+      "passage_id": "P2",
+      "file": "sources/prospectus/lines.txt",
+      "lines_ref": 6748,
+      "quote": "11 | CREFI | The Westin Book Cadillac | 12/31/19 | 136,000,000 | 11/25/19 | 56.6% | 32,000,000 | 169,978 | 32,000,000 | 169,978 | 3.4% | No | No | 4.39000 | 0.04043 | 4.34957 | Actual/360 | 160,054.52 | 1,920,654.30 | 01/22/20 | 03/01/20",
+      "printed": null,
+      "scale": null,
+      "value": null,
+      "column": null
+    },
+    {
+      "id": "L11_sponsor",
+      "field": "sponsor",
+      "passage_id": "P9",
+      "file": "sources/prospectus/lines.txt",
+      "lines_ref": 7961,
+      "quote": "11 | CREFI | The Westin Book Cadillac |  |  |  |  | Refinance | John J. Ferchill | Yes | Hard | In Place",
+      "printed": null,
+      "scale": null,
+      "value": null,
+      "column": null
+    }
+  ]
+}

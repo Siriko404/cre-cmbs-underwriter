@@ -57,6 +57,22 @@ _LOCATOR = re.compile(
 _CELL_LOCATOR = re.compile(
     r"^(.*?)!([A-Za-z]+\d+) \((rel:[a-d]|suppressed:\*\*)\)$"
 )
+_ABS_SOURCE = re.compile(r"(?:^|/)abs/([^/]+)\.xml$")
+_FORMULA_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*")
+_EARLIER_MONTH_SUFFIXES = (
+    "noi",
+    "ds",
+    "ds_period",
+    "noi_uw",
+    "dscr",
+    "dscr_uw",
+    "occupancy",
+    "occupancy_uw",
+    "liquidated",
+    "defeased",
+    "special_servicing",
+    "modified",
+)
 
 
 def register(mode: str, fn: Renderer) -> None:
@@ -209,15 +225,7 @@ def _fallback_rows(request: dict, manifest: dict) -> list[dict]:
     return result
 
 
-def _latest_xml(data_rows: list[dict], prefix: str) -> list[dict]:
-    latest = [
-        row for row in data_rows
-        if row.get("kind") == "xml"
-        and str(row.get("id", "")).startswith(prefix + "_")
-        and _MONTH_SUFFIX.search(str(row.get("id", ""))) is None
-    ]
-    if latest:
-        return latest
+def _xml_by_month(data_rows: list[dict], prefix: str) -> dict[str, list[dict]]:
     grouped: dict[str, list[dict]] = {}
     for row in data_rows:
         if row.get("kind") != "xml" or not str(row.get("id", "")).startswith(prefix + "_"):
@@ -227,6 +235,19 @@ def _latest_xml(data_rows: list[dict], prefix: str) -> list[dict]:
         month = match.group(1) if match else locator.group(1) if locator else ""
         if month:
             grouped.setdefault(month, []).append(row)
+    return grouped
+
+
+def _latest_xml(data_rows: list[dict], prefix: str) -> list[dict]:
+    latest = [
+        row for row in data_rows
+        if row.get("kind") == "xml"
+        and str(row.get("id", "")).startswith(prefix + "_")
+        and _MONTH_SUFFIX.search(str(row.get("id", ""))) is None
+    ]
+    if latest:
+        return latest
+    grouped = _xml_by_month(data_rows, prefix)
     if not grouped:
         return []
     month = max(grouped)
@@ -251,6 +272,84 @@ def _month(request: dict, source_rows: list[dict]) -> str:
     raw = str(request.get("as_of") or "")
     digits = re.sub(r"\D", "", raw)
     return digits[:6] if len(digits) >= 6 else "000000"
+
+
+def _file_date(request: dict, source_rows: list[dict]):
+    """Spec 5.1 file_date: filingDate of the ABS-EE filing the rows come from; None if unknown."""
+    dates = request.get("_abs_file_dates") or {}
+    for row in source_rows:
+        match = _ABS_SOURCE.search(str(row.get("source") or ""))
+        if match and dates.get(match.group(1)):
+            return dates[match.group(1)]
+    return None
+
+
+def _earlier_month_measures(
+    prefix: str, month: str, month_xml: list[dict], text_rows: list[dict],
+    pol: dict, codes: dict, as_of,
+) -> list[dict]:
+    """Compute spec 5.1/5.2 flag measures for one earlier month in loan mode."""
+    normalized = []
+    source_ids = {}
+    for source in month_xml:
+        row = dict(source)
+        base = _MONTH_SUFFIX.sub("", str(row["id"]))
+        row["id"] = base
+        normalized.append(row)
+        source_ids[base] = str(source["id"])
+    for source in text_rows:
+        if isinstance(source.get("id"), str):
+            source_ids[str(source["id"])] = str(source["id"])
+
+    aggregate = loans.aggregate(prefix, normalized, codes)
+    split_rows = loans.split(
+        prefix, normalized, normalized + text_rows, codes, as_of
+    )
+    split_row = next((r for r in split_rows if r["id"] == prefix + "_split"), None)
+    whole_balance, _ = loans.whole_share(prefix, normalized + text_rows)
+    share = Decimal(1)
+    if split_row and split_row.get("split"):
+        trust_id = prefix + "_reportPeriodEndScheduledLoanBalanceAmount"
+        trust_row = next((r for r in normalized if r["id"] == trust_id), None)
+        trust_balance = _decimal(trust_row.get("value")) if trust_row else None
+        share = (
+            whole_balance / trust_balance
+            if whole_balance is not None and trust_balance not in (None, 0)
+            else None
+        )
+    annualization = loans.annualization(
+        prefix, normalized + aggregate + split_rows + text_rows, share
+    )
+    status = loans.status(prefix, normalized, codes)
+    measures = cre_measures.measures(
+        prefix,
+        normalized + text_rows + aggregate + split_rows + annualization + status,
+        pol,
+        "loan",
+    )
+    combined = _merge_rows([aggregate, split_rows, annualization, status, measures])
+    keep = {prefix + "_" + suffix for suffix in _EARLIER_MONTH_SUFFIXES}
+    id_map = dict(source_ids)
+    for row in combined:
+        if row["id"] in keep:
+            id_map[row["id"]] = row["id"] + "_M" + month
+
+    output = []
+    for source in combined:
+        if source["id"] not in keep:
+            continue
+        row = dict(source)
+        row["id"] = id_map[source["id"]]
+        if "inputs" in row:
+            row["inputs"] = [id_map.get(v, v) for v in (row.get("inputs") or [])]
+        if "refs" in row:
+            row["refs"] = [id_map.get(v, v) for v in (row.get("refs") or [])]
+        if row.get("formula"):
+            row["formula"] = _FORMULA_NAME.sub(
+                lambda m: id_map.get(m.group(0), m.group(0)), row["formula"]
+            )
+        output.append(row)
+    return output
 
 
 def _no_prospectus_rows(prefix: str, result: list[dict], split: bool) -> list[dict]:
@@ -320,7 +419,7 @@ def _compute_loan(data_rows: list[dict], request: dict, pol: dict) -> list[dict]
     codes = abs_mod._load_codes()
     aggregate = loans.aggregate(prefix, xml_rows, codes)
     split_rows = loans.split(
-        prefix, xml_rows, xml_rows + text_rows, codes, request.get("as_of")
+        prefix, xml_rows, xml_rows + text_rows, codes, _file_date(request, xml_rows)
     )
     split_row = next((row for row in split_rows if row["id"] == prefix + "_split"), None)
     whole_balance, used_original = loans.whole_share(prefix, xml_rows + text_rows)
@@ -366,11 +465,25 @@ def _compute_loan(data_rows: list[dict], request: dict, pol: dict) -> list[dict]
     if no_prospectus:
         result = _no_prospectus_rows(prefix, result, bool(split_row and split_row.get("split")))
     month = _month(request, xml_rows)
+    xml_by_month = _xml_by_month(data_rows, prefix)
+    rows_by_month = {}
+    earlier_calcs = []
+    for other_month in sorted(xml_by_month):
+        if other_month == month:
+            continue
+        monthly = _earlier_month_measures(
+            prefix, other_month, xml_by_month[other_month], text_rows,
+            pol, codes, _file_date(request, xml_by_month[other_month]),
+        )
+        earlier_calcs.extend(monthly)
+        rows_by_month[other_month] = list(xml_by_month[other_month]) + monthly
+    latest_xml = xml_by_month.get(month, xml_rows)
+    rows_by_month[month] = list(latest_xml) + list(text_rows) + list(result)
     flags = cre_book.flags(
-        prefix, {month: base + result}, pol, "loan", request.get("as_of")
+        prefix, rows_by_month, pol, "loan", request.get("as_of")
     )
     decision = cre_decide.decide(prefix, base + result + flags, pol, "loan")
-    return _merge_rows([result, flags, decision])
+    return _merge_rows([result, earlier_calcs, flags, decision])
 
 
 class _InputNumber(float):
@@ -628,6 +741,7 @@ def run(now=None) -> None:
     request = dict(request)
     request["_set_aside"] = list(checked.get("set_aside") or [])
     request["_fallbacks"] = list(manifest.get("fallbacks") or [])
+    request["_abs_file_dates"] = dict(manifest.get("abs_filing_dates") or {})
     request["_no_prospectus"] = (
         mode == "loan"
         and (
