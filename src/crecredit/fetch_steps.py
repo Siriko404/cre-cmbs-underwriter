@@ -299,16 +299,19 @@ def _cache_entry(cache, cik):
     return cache.get("trusts", {}).get(cik)
 
 
-def _as_json(response):
-    if isinstance(response, (bytes, bytearray)):
-        return json.loads(response.decode("utf-8"))
-    if isinstance(response, str):
-        return json.loads(response)
-    if hasattr(response, "read"):
-        raw = response.read()
-        if isinstance(raw, (bytes, bytearray)):
-            return json.loads(raw.decode("utf-8"))
-        return json.loads(raw)
+def _as_json(response, url):
+    try:
+        if isinstance(response, (bytes, bytearray)):
+            return json.loads(response.decode("utf-8"))
+        if isinstance(response, str):
+            return json.loads(response)
+        if hasattr(response, "read"):
+            raw = response.read()
+            if isinstance(raw, (bytes, bytearray)):
+                return json.loads(raw.decode("utf-8"))
+            return json.loads(raw)
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        raise StepFailed("fetch", "SEC returned non-JSON for " + url)
     return response
 
 
@@ -338,7 +341,7 @@ def _edgar_base(cik, accession):
 
 
 def _index_url(cik, accession):
-    return "{0}/{1}-index.json".format(_edgar_base(cik, accession), accession)
+    return "{0}/index.json".format(_edgar_base(cik, accession))
 
 
 def _doc_url(cik, accession, name):
@@ -415,10 +418,15 @@ def _offline_filings(entry, as_of, months):
 
 
 def _online_filings(client, cik, as_of, months):
-    submissions = _as_json(client.get(_submissions_url(cik)))
+    url = _submissions_url(cik)
+    submissions = _as_json(client.get(url), url)
+
+    def load_shard(name):
+        shard = _shard_url(name)
+        return _as_json(client.get(shard), shard)
+
     selected, duplicates = abs_mod.loan_filings(
-        submissions, _as_of_date(as_of), months,
-        load_shard=lambda name: _as_json(client.get(_shard_url(name))),
+        submissions, _as_of_date(as_of), months, load_shard=load_shard,
     )
     return submissions, selected, duplicates
 
@@ -434,7 +442,8 @@ def _fetch_abs(manifest, selected, cik, client, cache, entry):
             data = _cached_bytes(cache, source)
             url = "cache:" + source
         else:
-            index = _as_json(client.get(_index_url(cik, accession)))
+            current = _index_url(cik, accession)
+            index = _as_json(client.get(current), current)
             name = abs_mod.loan_file_name(index)
             url = _doc_url(cik, accession, name)
             data = _as_bytes(client.get(url))
@@ -496,10 +505,12 @@ def _select_424b2(client, cik, name, submissions, as_of, latest_accession):
         candidates.append((entry["filing_date"], entry["accession"], cik, None))
     depositor = trusts.depositor_cik(client, cik, latest_accession)
     if depositor is not None:
-        other = _as_json(client.get(_submissions_url(depositor)))
+        other_url = _submissions_url(depositor)
+        other = _as_json(client.get(other_url), other_url)
         token = str(name).strip().split()[-1] if str(name).strip() else ""
         for entry in _forms_424b2(other, as_of):
-            index = _as_json(client.get(_index_url(depositor, entry["accession"])))
+            current = _index_url(depositor, entry["accession"])
+            index = _as_json(client.get(current), current)
             directory = index.get("directory", {})
             title = str(directory.get("title", ""))
             names = " ".join(
@@ -592,7 +603,8 @@ def loan_mode(args, manifest, client, cache, offline, as_of, resolved):
         else:
             owner, accession, index, filed = chosen
             if index is None:
-                index = _as_json(client.get(_index_url(owner, accession)))
+                current = _index_url(owner, accession)
+                index = _as_json(client.get(current), current)
             document = _primary_document(index)
             url = _doc_url(owner, accession, document)
             text = _write_prospectus(
