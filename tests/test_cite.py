@@ -241,6 +241,26 @@ class CheckRowsTests(unittest.TestCase):
         self.assertEqual([reason for _, reason in rejected],
                          ["unknown kind"] * 3)
 
+    def test_hyphen_asset_id_is_valid(self):
+        path = self.run_dir / "sources" / "loan.xml"
+        path.write_text(
+            '<?xml version="1.0"?><root><assets>'
+            '<assetNumber>12-029</assetNumber>'
+            '<maturityDate>2026-08-01</maturityDate>'
+            '</assets></root>',
+            encoding="utf-8",
+        )
+        row = {
+            "id": "L12-029_maturityDate", "kind": "xml",
+            "file": "sources/loan.xml", "asset_number": "12-029",
+            "level": "loan", "element": "maturityDate",
+            "raw_text": "2026-08-01", "value": None, "scale": 1,
+        }
+        kept, rejected = cite.check_rows([row], self.run_dir)
+        self.assertEqual(rejected, [])
+        self.assertEqual([kept_row["id"] for kept_row in kept],
+                         ["L12-029_maturityDate"])
+
     def test_derived_recomputes_from_inputs(self):
         left = text_row("A", 2, "Loan 6 balance is 12 dollars.",
                         printed="12", value=Decimal(12), scale=1)
