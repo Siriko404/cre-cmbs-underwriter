@@ -84,31 +84,43 @@ class SensitivityTests(unittest.TestCase):
             self.assertEqual(row["text"], "rate is not a decimal fraction")
 
     def test_nonpositive_noi_all_notes(self):
-        for noi in (D("0"), D("-1")):
-            result = cre_sensitivity.sensitivity(
-                PREFIX, base_rows(noi=noi), POLICY,
-            )
-            for tag in TAGS:
-                for side in ("dscr", "ltv"):
-                    row = self.row(result, PREFIX + "_" + tag + "_" + side)
-                    self.assertEqual(row["kind"], "note", row["id"])
-                    self.assertEqual(
-                        row["text"], "not computed (NOI not positive)",
-                        row["id"],
-                    )
+        # C-NOI: negative NOI computes spec 5.3 sensitivities; NOI = 0 guards zero denominators
+        neg_cap = D("-200000") / D("15000000")
+        neg = cre_sensitivity.sensitivity(
+            PREFIX, base_rows(noi=D("-200000"), cap_rate=neg_cap), POLICY,
+        )
+        self.close(self.figure(neg, PREFIX + "_noi_m10_dscr"), D("-180000") / D("700000"), "noi_m10_dscr")
+        self.close(self.figure(neg, PREFIX + "_noi_m10_ltv"), D("10000000") / (D("-180000") / neg_cap), "noi_m10_ltv")
+        self.close(self.figure(neg, PREFIX + "_cap_p50_ltv"), D("10000000") / (D("-200000") / (neg_cap + D("0.005"))), "cap_p50_ltv")
+        zero = cre_sensitivity.sensitivity(
+            PREFIX, base_rows(noi=D("0"), cap_rate=D("0")), POLICY,
+        )
+        for tag in ("noi_m10", "noi_m20", "cap_p50", "cap_p100"):
+            row = self.row(zero, PREFIX + "_" + tag + "_ltv")
+            self.assertEqual(row["kind"], "note", row["id"])
+            self.assertIn("zero", row["text"], row["id"])
 
     def test_nonpositive_cap_rate_ltv_notes(self):
-        for cap_rate in (D("0"), D("-0.01")):
-            result = cre_sensitivity.sensitivity(
-                PREFIX, base_rows(cap_rate=cap_rate), POLICY,
+        # C-DIV: zero cap_rate returns zero-denominator note; negative cap_rate computes LTV
+        zero = cre_sensitivity.sensitivity(
+            PREFIX, base_rows(cap_rate=D("0")), POLICY,
+        )
+        for tag in ("noi_m10", "noi_m20"):
+            row = self.row(zero, PREFIX + "_" + tag + "_ltv")
+            self.assertEqual(row["kind"], "note", row["id"])
+            self.assertEqual(
+                row["text"], "not computed (cap rate is zero)",
+                row["id"],
             )
-            for tag in ("noi_m10", "noi_m20", "cap_p50", "cap_p100"):
-                row = self.row(result, PREFIX + "_" + tag + "_ltv")
-                self.assertEqual(row["kind"], "note", row["id"])
-                self.assertEqual(
-                    row["text"], "not computed (cap rate not computed)",
-                    row["id"],
-                )
+        neg = cre_sensitivity.sensitivity(
+            PREFIX, base_rows(cap_rate=D("-0.01")), POLICY,
+        )
+        for tag in ("noi_m10", "noi_m20", "cap_p50"):
+            row = self.row(neg, PREFIX + "_" + tag + "_ltv")
+            self.assertEqual(row["kind"], "derived", row["id"])
+        cap100 = self.row(neg, PREFIX + "_cap_p100_ltv")
+        self.assertEqual(cap100["kind"], "note")
+        self.assertEqual(cap100["text"], "not computed (shocked cap rate is zero)")
         noted = [
             rows.note(PREFIX + "_cap_rate", "not computed (cap missing)", [])
             if row["id"] == PREFIX + "_cap_rate" else row

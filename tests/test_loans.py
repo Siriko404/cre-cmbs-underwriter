@@ -60,7 +60,7 @@ class LoansTests(unittest.TestCase):
 
     def test_io_missing_term_is_note(self):
         xml = make_xml(
-            {"interestOnlyIndicator": "true", "originalAmortizationTermNumber": "360"},
+            {"loanStructureCode": "PP", "interestOnlyIndicator": "true", "originalAmortizationTermNumber": "360"},
             [{}],
             asset_number="6",
         )
@@ -196,6 +196,7 @@ class LoansTests(unittest.TestCase):
 
     def test_whole_balance_usable_five_conditions(self):
         base_loan = {
+            "loanStructureCode": "PP",
             "interestOnlyIndicator": "true",
             "scheduledPrincipalAmount": "0",
             "reportPeriodEndScheduledLoanBalanceAmount": "100",
@@ -355,7 +356,8 @@ class InvalidNoteTests(unittest.TestCase):
 
     def test_invalid_bool_note_names_element(self):
         xml = make_xml(
-            {"interestOnlyIndicator": "maybe",
+            {"loanStructureCode": "PP",
+             "interestOnlyIndicator": "maybe",
              "scheduledPrincipalAmount": "0",
              "reportPeriodEndScheduledLoanBalanceAmount": "100",
              "scheduledPrincipalBalanceSecuritizationAmount": "100",
@@ -424,6 +426,7 @@ class PinTests(unittest.TestCase):
 
     def test_split_reason_strings(self):
         loan = {
+            "loanStructureCode": "PP",
             "interestOnlyIndicator": "false",
             "scheduledPrincipalAmount": "5",
             "reportPeriodEndScheduledLoanBalanceAmount": "100",

@@ -42,9 +42,8 @@ def _local(tag):
     return tag.rsplit("}", 1)[-1]
 
 
-def parse(path):
-    """Return asset number -> {loan, properties}."""
-    root = ET.parse(str(path)).getroot()
+def parse_root(root):
+    """Return asset number -> {loan, properties} from a parsed XML root."""
     blocks = [element for element in root.iter() if _local(element.tag) == "assets"]
     if not blocks and _local(root.tag) == "assets":
         blocks = [root]
@@ -73,6 +72,12 @@ def parse(path):
             raise KeyError("assetNumber missing from an asset block")
         result[asset_number] = {"loan": loan, "properties": properties}
     return result
+
+
+def parse(path):
+    """Return asset number -> {loan, properties}."""
+    root = ET.parse(str(path)).getroot()
+    return parse_root(root)
 
 
 def parse_date(raw):
@@ -406,13 +411,16 @@ def aggregate(prefix, rows, codes=None):
         if code_row is not None and code_row.get("raw_text"):
             break
         code_row = None
+    filled = _filled(properties, indices)
     if code_row is None:
+        if len(indices) == 1 and len(filled) == 1:
+            result.extend(_single(properties, filled[0], prefix))
+            return result
         result.extend(_missing_financials(prefix, "no DSCR indicator code"))
         return result
 
     code = code_row.get("raw_text")
     description = _decode(_DSCR_CODE, code, codes)
-    filled = _filled(properties, indices)
 
     # Consolidated handling (code checked before single-filled)
     if "consolidated" in description.lower() or (
@@ -601,10 +609,17 @@ def annualization(prefix, rows, whole_share):
         return unclear("annualization unclear (debt service missing)")
     ds = sum((_row_decimal(row) for row in ds_rows), Decimal(0))
     total = _row_decimal(total_row)
-    if total is None or total == 0:
+    split_row = by_id.get("{0}_split".format(prefix))
+    if isinstance(split_row, dict) and split_row.get("split") is None and share is None:
+        return not_computed("split status unknown", [split_row])
+    if total is None:
         return not_computed("scheduled P&I missing")
-    if share is None or share <= 0:
+    if total == 0:
+        return not_computed("scheduled P&I is zero")
+    if share is None:
         return unclear("annualization unclear")
+    if share <= 0:
+        return not_computed("whole share is zero")
     if months is None or months <= 0:
         period_rows = [
             properties.get(index, {}).get(element)
@@ -726,8 +741,12 @@ def split(prefix, rows, whole_rows, codes, file_date):
             "not computed (split status unknown)", [],
             split=None, value_bool=None,
         ))
-        # still compute whole balance? brief says unknown split status note only maybe
-        # compute usable anyway
+        result.append(_note(
+            "{0}_whole_balance_usable".format(prefix),
+            "not computed (split status unknown)", [],
+            usable=None, value_bool=None,
+        ))
+        return result
     else:
         code = structure_row.get("raw_text")
         description = _decode("loanStructureCode", code, codes)

@@ -24,7 +24,7 @@ from . import (
 
 _LOCATOR_MONTH = re.compile(r"@(\d{6})$")
 _MONTH_SUFFIX = re.compile(r"_M(\d{6})$")
-_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)*")
 _FLAG_ROW = re.compile(r"_F[1-7]_M(\d{6})$")
 _LABEL_ROW = re.compile(r"_label_M(\d{6})$")
 
@@ -53,7 +53,7 @@ def _prefix(asset) -> str:
     text = str(asset or "").strip()
     if text.upper().startswith("L"):
         text = text[1:]
-    if re.fullmatch(r"\d+", text) is None:
+    if re.fullmatch(r"\d+(?:\.\d+)*", text) is None:
         raise errors.StepFailed("finish", "invalid watch asset: {0}".format(asset))
     return "L" + text
 
@@ -188,8 +188,9 @@ def _month_result(prefix: str, month: str, xml_rows: list[dict],
         (row for row in split_rows if row["id"] == prefix + "_split"), None
     )
     is_split = bool(split_row and split_row.get("split"))
-    share = Decimal(1)
-    if is_split:
+    if split_row is not None and split_row.get("split") is None:
+        share = None
+    elif is_split:
         trust_id = prefix + "_reportPeriodEndScheduledLoanBalanceAmount"
         trust_row = next(
             (row for row in normalized if row["id"] == trust_id), None
@@ -200,6 +201,8 @@ def _month_result(prefix: str, month: str, xml_rows: list[dict],
             if whole_balance is not None and trust_balance not in (None, 0)
             else None
         )
+    else:
+        share = Decimal(1)
     annualization = loans.annualization(
         prefix, normalized + aggregate + split_rows + text_rows, share
     )

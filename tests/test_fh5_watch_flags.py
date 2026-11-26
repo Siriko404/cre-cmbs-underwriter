@@ -81,7 +81,7 @@ class WatchModeFlagRuleTests(unittest.TestCase):
                 encoding="utf-8",
             )
             (run / "sources" / "abs" / "m2.xml").write_text(
-                make_xml(asset_number="6", loan=dict(base_loan, reportingPeriodEndDate="2026-10-31"), properties=[uncomputed_prop]),
+                make_xml(asset_number="6", loan=dict(base_loan, reportingPeriodEndDate="2026-10-31"), properties=[uncomputed_prop, dict(uncomputed_prop)]),
                 encoding="utf-8",
             )
             check_steps.run()
