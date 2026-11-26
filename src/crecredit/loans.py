@@ -639,11 +639,19 @@ def annualization(prefix, rows, whole_share):
     )
     ratio_row = _derived(ratio_id, ratio, inputs, formula)
 
+    noi_blocked = noi_id in by_id and _row_decimal(by_id[noi_id]) is None
+    ds_blocked = ds_id in by_id and _row_decimal(by_id[ds_id]) is None
     if period_actual and ds != 0:
         ds_is_period = months < 12 and abs(
             ratio - Decimal(months) / Decimal(12)
         ) <= Decimal("0.04")
         if not ds_is_period:
+            note = "period ({0} months; ratio = {1})".format(months, ratio)
+            if noi_blocked or ds_blocked:
+                return basis_rows + [
+                    ratio_row,
+                    _note(class_id, note, [ratio_id]),
+                ]
             ds_period_value = ds * Decimal(months) / Decimal(12)
             ds_period_row = _derived(
                 ds_period_id, ds_period_value, [ds_id],
@@ -653,7 +661,6 @@ def annualization(prefix, rows, whole_share):
                 dscr_id, noi_value / ds_period_value, [noi_id, ds_period_id],
                 "{0} / {1}".format(noi_id, ds_period_id),
             )
-            note = "period ({0} months; ratio = {1})".format(months, ratio)
             return basis_rows + [
                 ratio_row, ds_period_row, dscr_row,
                 _note(class_id, note, [ratio_id]),
