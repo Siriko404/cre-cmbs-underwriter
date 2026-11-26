@@ -53,6 +53,15 @@ def _property_indices(index, prefix):
             idx = int(match.group(1))
             if idx not in scanned:
                 scanned.append(idx)
+    if scanned:
+        return sorted(scanned)
+    any_prop = re.compile(r"^" + re.escape(prefix) + r"_P(\d+)_(?!.*_M\d{6}$)")
+    for key in index:
+        match = any_prop.match(str(key))
+        if match is not None:
+            idx = int(match.group(1))
+            if idx not in scanned:
+                scanned.append(idx)
     return sorted(scanned)
 
 

@@ -620,6 +620,8 @@ def run(now=None) -> None:
     mode = str(request.get("mode") or "")
     if mode not in COMPUTE or mode not in RENDERERS:
         raise errors.StepFailed("finish", "unknown mode: {0}".format(mode))
+    if not (run_dir / "data.csv").is_file():
+        raise errors.StepFailed("finish", "data.csv missing")
     data_rows = load_rows(run_dir / "data.csv")
     _recheck_prospectus(run_dir, data_rows)
     pol = policy.load()

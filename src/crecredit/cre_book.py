@@ -308,7 +308,7 @@ def _evaluate(name, row_map, prefix, policy, mode, as_of):
         current, current_refs = _measure(row_map, prefix, "dscr", _DSCR_ELEMENT)
         uw, uw_refs = _measure(row_map, prefix, "dscr_uw", _DSCR_UW_ELEMENT)
         refs = current_refs + uw_refs
-        if current is None or uw is None or uw == 0:
+        if current is None or uw is None:
             return _result(None, _NOT_REPORTED, refs)
         threshold = _policy_number(policy, "flags.dscr_drop")
         raised = current < uw * (Decimal(1) - threshold)
