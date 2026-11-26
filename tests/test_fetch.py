@@ -84,7 +84,7 @@ def edgar_base(cik, accession):
 
 
 def index_url(cik, accession):
-    return "{0}/{1}-index.json".format(edgar_base(cik, accession), accession)
+    return "{0}/index.json".format(edgar_base(cik, accession))
 
 
 def headers_url(cik, accession):
@@ -427,6 +427,30 @@ class OnlineContractTests(unittest.TestCase):
             self.assertTrue(
                 (paths.run_dir() / "sources" / "rows" / "rows_L6.json").is_file()
             )
+
+
+class IndexReadTests(unittest.TestCase):
+    def test_index_url_is_folder_index_json(self):
+        self.assertEqual(
+            fetch_steps._index_url("1937985", "0001888524-26-019883"),
+            "https://www.sec.gov/Archives/edgar/data/1937985/"
+            "000188852426019883/index.json",
+        )
+
+    def test_html_index_reply_fails_with_url(self):
+        entries = [(ACC3, "ABS-EE", "2026-10-13")]
+        responses = online_responses(entries)
+        url = index_url(TRUST_CIK, ACC3)
+        responses[url] = b"<!DOCTYPE HTML PUBLIC \"-//W3C//DTD HTML 4.01//EN\">"
+        reason = "SEC returned non-JSON for " + url
+        with temp_workdir():
+            code, out = invoke(
+                ["loan", TRUST_CIK, "6"], client=FakeClient(responses)
+            )
+            self.assertEqual(code, 1)
+            self.assertIn("FAILED: " + reason, out)
+            failed = (paths.run_dir() / "FAILED.md").read_text(encoding="utf-8")
+            self.assertIn("- reason: " + reason, failed)
 
 
 class WatchTests(unittest.TestCase):
