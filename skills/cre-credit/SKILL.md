@@ -1,6 +1,6 @@
 ---
 name: cre-credit
-description: Reproducible commercial real estate credit analysis from SEC CMBS filings or a user-described property. Use for a CMBS loan review, a monthly watch list, a Canadian rental market exhibit, or a property interview; code writes audited CSVs and a Markdown handoff.
+description: Reproducible commercial real estate credit analysis from SEC CMBS filings or user-described property. Use for CMBS loan review, monthly watch list, Canadian rental market exhibit, or property interview. Code writes audited CSVs and Markdown handoff.
 ---
 
 # cre-credit
@@ -24,7 +24,7 @@ A reproducible commercial real estate credit prototype. For a public CMBS loan, 
 
 Order: loan, watch, market and `property --answers`: FETCH, READ (loan only), CHECK, FINISH, REPORT. Interactive property: READ (the interview), FETCH, CHECK, FINISH, REPORT.
 
-Run every step from the repository root. The working folder is `./cre-credit/`; the AI may write only `cre-credit/run/rows.json`. One shell command per call, exactly as shown below, with placeholders replaced by the user's values.
+Run every step from repository root. Working folder: `./cre-credit/`. AI writes only `cre-credit/run/rows.json`. One shell command per call, exactly as shown below. Replace placeholders with user values.
 
 ### Step 1 — FETCH (code)
 
@@ -44,13 +44,13 @@ python3 skills/cre-credit/tools/fetch.py watch <TRUST> --loans <ASSET,...> [--mo
 python3 skills/cre-credit/tools/fetch.py market <CITY> [--workbook FILE] [--offline]
 ```
 
-FETCH clears `run/` before every run, except that interactive property keeps `run/rows.json` and watch keeps cached rows copied into `run/sources/rows/`. Online, it selects the three latest-dated Form ABS-EE filings on or before `--as-of`, keeps the highest accession for same-day duplicates, records the others as fallbacks, and opens the latest-dated 424B2 prospectus under the trust or its depositor. With no prospectus it uses ABS-EE only and prospectus-dependent rows print `not computed (no prospectus found)`. Watch uses cached prospectus rows only from `cache/` (or `CRE_CREDIT_CACHE`) and the current `run/`; it never reads `runs/`. Offline runs use `cache/` and need no network contact.
+FETCH clears `run/` before every run. Exceptions: interactive property keeps `run/rows.json`; watch keeps cached rows copied into `run/sources/rows/`. Online: FETCH selects three latest-dated Form ABS-EE filings on or before `--as-of`, keeps highest accession for same-day duplicates, records others as fallbacks, opens latest-dated 424B2 prospectus under trust or its depositor. No prospectus: FETCH uses ABS-EE only; prospectus-dependent rows print `not computed (no prospectus found)`. Watch uses cached prospectus rows only from `cache/` (or `CRE_CREDIT_CACHE`) and current `run/`. Watch never reads `runs/`. Offline runs use `cache/`, need no network contact.
 
 ### Step 2 — READ / INTERVIEW (AI)
 
-Loan: read every passage in `cre-credit/run/passages.md` and write `cre-credit/run/rows.json` using the READ rules below. When the passages say no prospectus was found, write an empty `rows` list. Watch and market have no AI step.
+Loan: read every passage in `cre-credit/run/passages.md`. Write `cre-credit/run/rows.json` per READ rules below. Passages say no prospectus found: write empty `rows` list. Watch and market: no AI step.
 
-Interactive property: ask the 18 questions one at a time before FETCH, then write `cre-credit/run/rows.json` with `confirmed: false` and the exact answers. With `--answers FILE`, skip the interview; FETCH copies that file to `run/rows.json`.
+Interactive property: ask 18 questions one at a time before FETCH. Then write `cre-credit/run/rows.json` with `confirmed: false` and exact answers. With `--answers FILE`: skip interview; FETCH copies FILE to `run/rows.json`.
 
 ### Step 3 — CHECK (code)
 
@@ -58,7 +58,7 @@ Interactive property: ask the 18 questions one at a time before FETCH, then writ
 python3 skills/cre-credit/tools/check.py
 ```
 
-CHECK validates the XML elements and every quoted passage row against the current run only, writes `run/checked.json` and `run/data.csv`, allows one fix round, and prints warnings and the confirmation echo. The confirmation echo is not a CHECK round. A still-failing quote after the fix round is set aside, listed in Limits, and the run continues.
+CHECK validates XML elements and every quoted passage row against current run only. CHECK writes `run/checked.json` and `run/data.csv`, allows one fix round, prints warnings and confirmation echo. Confirmation echo is not CHECK round. Quote still failing after fix round: set aside, listed in Limits. Run continues.
 
 ### Step 4 — FINISH (code)
 
@@ -66,11 +66,11 @@ CHECK validates the XML elements and every quoted passage row against the curren
 python3 skills/cre-credit/tools/finish.py
 ```
 
-FINISH computes every measure, writes `run/calcs.csv`, renders `run/handoff.md` from the two CSVs, re-checks every filed prospectus row against `lines.txt`, audits every number and citation, archives the run, and prints the summary lines below.
+FINISH computes every measure, writes `run/calcs.csv`, renders `run/handoff.md` from both CSVs, re-checks every filed prospectus row against `lines.txt`, audits every number and citation, archives run, prints summary lines below.
 
 ### Step 5 — REPORT (AI)
 
-Print the lines that `finish.py` printed, verbatim and in order; never retell, summarise, recompute, or alter a figure. For loan, property, watch and market the summary lines are:
+Print lines `finish.py` printed, verbatim, in order. Never retell, summarise, recompute or alter any figure. Loan, property, watch and market summary lines:
 
 - `outputs: run/data.csv, run/calcs.csv, run/handoff.md`
 - `archive: runs/<folder>/`
@@ -78,28 +78,28 @@ Print the lines that `finish.py` printed, verbatim and in order; never retell, s
 - `fallbacks: <n>`
 - `verdict: <outcome> (rule line <n>)`
 
-Watch prints one `verdict L<a>: <outcome> (rule line <n>)` line per loan; market prints `verdict: none (market exhibit)`. Every printed figure is followed on the same line by its `[<row_id>]`; a user-stated figure prints `(user-stated)` and never a filing citation.
+Watch prints one `verdict L<a>: <outcome> (rule line <n>)` line per loan. Market prints `verdict: none (market exhibit)`. Every printed figure carries its `[<row_id>]` on same line. User-stated figure prints `(user-stated)`, never filing citation.
 
 ## READ rules (loan mode)
 
-`run/rows.json` is one object with `mode`, `asset` and `rows`. Each row has exactly these keys, and nothing else:
+`run/rows.json`: one object with `mode`, `asset`, `rows`. Each row has exactly these keys, nothing else:
 
 - `id` — `L<a>_<field>`, one row per field; duplicate ids fail CHECK.
 - `field` — one of `whole_cutoff_balance`, `whole_original_balance`, `dscr_uw_ps`, `appraised_value`, `appraisal_date`, `phase1`, `phase2`, `pca`, `sponsor`, `largest_tenant_ps`.
-- `passage_id` — the `P#` header of the passage the quote came from.
-- `file` — the relative path printed in the passage, inside `run/sources/`.
-- `lines_ref` — the 1-based line in `lines.txt` where `quote` appears.
-- `quote` — a verbatim single-line excerpt of at most 60 words where the line allows, or the whole annex row.
-- `printed` — the exact numeric token inside `quote`, or `null` for non-numeric fields.
-- `scale` — `1`, `1000`, `1000000` or `1000000000` for numeric fields, otherwise `null`.
+- `passage_id` — `P#` header of passage holding quote.
+- `file` — relative path printed in passage, inside `run/sources/`.
+- `lines_ref` — 1-based line in `lines.txt` where `quote` appears.
+- `quote` — verbatim single-line excerpt, at most 60 words where line allows, or whole annex row.
+- `printed` — exact numeric token inside `quote`; `null` for non-numeric fields.
+- `scale` — `1`, `1000`, `1000000` or `1000000000` for numeric fields; otherwise `null`.
 - `value` — `parse_printed(printed) * scale` for numeric rows, `null` otherwise; never omit it.
-- `column` — the exact annex header cell for annex-row `phase1`, `phase2` and `pca`; otherwise `null`.
+- `column` — exact annex header cell for annex-row `phase1`, `phase2`, `pca`; otherwise `null`.
 
-Omit absent facts: if the loan's own section lacks a fact, an annex cell is `NAP` or blank, or a date is non-date text such as `Various`, leave the row out. Never write a "not disclosed" row. Never invent a number, date, name or quote, and never join, edit, compute or round a quote. With no prospectus, `rows` is empty.
+Omit absent facts. Leave row out when loan's own section lacks fact, annex cell is `NAP` or blank, or date is non-date text such as `Various`. Never write "not disclosed" row. Never invent number, date, name or quote. Never join, edit, compute or round quote. No prospectus: `rows` empty.
 
 ## Interview (property mode)
 
-Ask these 18 questions one at a time, in this order, and store each answer verbatim under its key:
+Ask these 18 questions one at a time, in this order. Store each answer verbatim under its key:
 
 1. What is the property name?
 2. What city is the property in?
@@ -120,4 +120,4 @@ Ask these 18 questions one at a time, in this order, and store each answer verba
 17. Interest only? (true/false)
 18. Currency (3-letter ISO code)?
 
-An `unknown` answer or a skip is stored as `null`, never estimated or filled. `annual_other_income` accepts a number, `0` or `none` (stored as `0`); `unknown` or a skip is `null`. When `annual_other_income` is `null`, annual revenue and every dependent figure print `not computed (other income unknown)`. After the last answer, write `run/rows.json` with `confirmed: false` and wait for the CHECK confirmation echo; apply at most one correction pass.
+`unknown` answer or skip: store `null`; never estimate or fill. `annual_other_income` accepts number, `0` or `none` (stored as `0`); `unknown` or skip is `null`. `annual_other_income` is `null`: annual revenue and every dependent figure print `not computed (other income unknown)`. After last answer: write `run/rows.json` with `confirmed: false`, wait for CHECK confirmation echo. Apply at most one correction pass.
