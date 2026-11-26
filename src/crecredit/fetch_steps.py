@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
 import re
 import shutil
 from datetime import date, datetime, timezone
@@ -769,7 +770,9 @@ def run(argv, client=None, now=None):
 
     effective_client = client
     if effective_client is None:
-        if args.mode in ("loan", "watch") and not args.offline:
+        if os.environ.get(sec_http.REPLAY_ENV) and not args.offline:
+            effective_client = sec_http.client_from_env(None)
+        elif args.mode in ("loan", "watch") and not args.offline:
             effective_client = sec_http.Client(contact.resolve())
         else:
             effective_client = sec_http.Client(None)

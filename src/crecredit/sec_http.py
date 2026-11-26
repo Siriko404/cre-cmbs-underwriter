@@ -1,11 +1,15 @@
-"""SEC/CMHC HTTP client with User-Agent, throttling and retries."""
+"""SEC/CMHC HTTP client with User-Agent, throttling, retries and replay."""
 
 from __future__ import annotations
 
+import io
+import json
+import os
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from pathlib import Path
 from .errors import StepFailed, UserStop
 from . import contact
 
@@ -15,6 +19,82 @@ DEFAULT_HOSTS = {
 }
 
 _SEC_HOSTS = {"sec.gov", "www.sec.gov", "data.sec.gov", "efts.sec.gov"}
+
+REPLAY_ENV = "CRECREDIT_HTTP_REPLAY"
+
+
+class _ReplayResponse:
+    def __init__(self, data: bytes, status: int, content_type: str = ""):
+        self._data = data
+        self.status = status
+        self.code = status
+        self.headers = {"Content-Type": content_type}
+
+    def read(self) -> bytes:
+        return self._data
+
+    def close(self) -> None:
+        return None
+
+
+def replay_opener(replay_dir: str | Path):
+    """Build an opener that serves recorded HTTP responses from replay_dir."""
+    base = Path(replay_dir)
+    index_path = base / "index.json"
+    try:
+        index = json.loads(index_path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise StepFailed(
+            "fetch", "replay index missing or unreadable: {0}".format(index_path)
+        ) from exc
+    if not isinstance(index, dict):
+        raise StepFailed(
+            "fetch", "replay index invalid: {0}".format(index_path)
+        )
+    counts: dict[str, int] = {}
+
+    def _open(req, timeout=30):
+        del timeout
+        url = req.full_url if hasattr(req, "full_url") else str(req)
+        entries = index.get(url)
+        if not isinstance(entries, list) or not entries:
+            raise StepFailed("fetch", "no recording for {0}".format(url))
+        idx = counts.get(url, 0)
+        counts[url] = idx + 1
+        entry = entries[idx] if idx < len(entries) else entries[-1]
+        body_rel = entry.get("body", "")
+        body_path = base / body_rel
+        try:
+            body = body_path.read_bytes()
+        except OSError as exc:
+            raise StepFailed(
+                "fetch", "replay body missing for {0}".format(url)
+            ) from exc
+        status = int(entry.get("status", 200))
+        if status >= 400:
+            raise urllib.error.HTTPError(
+                url,
+                status,
+                "recorded HTTP {0}".format(status),
+                {},
+                io.BytesIO(body),
+            )
+        return _ReplayResponse(body, status, str(entry.get("content_type", "")))
+
+    return _open
+
+
+def client_from_env(contact_value: str | None) -> "Client":
+    """Return a replay Client if CRECREDIT_HTTP_REPLAY is set, else live Client."""
+    replay_dir = os.environ.get(REPLAY_ENV)
+    if replay_dir:
+        return Client(
+            contact_value or "replay <replay@local>",
+            min_interval=0.0,
+            sleep=lambda _seconds: None,
+            opener=replay_opener(replay_dir),
+        )
+    return Client(contact_value)
 
 
 class Client:

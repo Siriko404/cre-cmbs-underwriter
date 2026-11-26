@@ -44,8 +44,7 @@ def strict(text):
     text = html.unescape(text)
     text = _TAG.sub(" ", text)
     text = text.lower()
-    text = re.sub(r"\s+", "", text)
-    return text.replace("|", "")
+    return re.sub(r"\s+", "", text)
 
 
 def _first_whole_token(text, token):
@@ -533,10 +532,10 @@ def check_text(row, run_dir) -> tuple[bool, str]:
         return False, "quote not found"
     if norm(quote) not in norm(raw):
         return False, "quote not found"
-    if strict(quote) not in strict(raw):
-        return False, "quote punctuation differs"
     if norm(quote) not in norm(lines[lines_ref - 1]):
         return False, "quote not on stated line"
+    if strict(quote) not in strict(lines[lines_ref - 1]):
+        return False, "quote differs from line"
     column = row.get("column")
     if column is not None:
         if not isinstance(column, str) or not column.strip():
