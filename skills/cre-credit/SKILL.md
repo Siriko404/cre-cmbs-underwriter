@@ -48,7 +48,7 @@ FETCH clears `run/` before every run. Exceptions: interactive property keeps `ru
 
 ### Step 2 — READ / INTERVIEW (AI)
 
-Loan: read every passage in `cre-credit/run/passages.md`. Write `cre-credit/run/rows.json` per READ rules below. Passages say no prospectus found: write empty `rows` list. Watch and market: no AI step.
+Loan: read every passage in `cre-credit/run/passages.md`. Round 1: `cre-credit/run/checked.json` exists only in round 2; never open `checked.json` or `rows.json` in round 1. Round 2: read `cre-credit/run/checked.json` for rows set aside in round 1. Write `cre-credit/run/rows.json` per READ rules below. Passages say no prospectus found: write empty `rows` list. Watch and market: no AI step.
 
 Interactive property: ask 18 questions one at a time before FETCH. Then write `cre-credit/run/rows.json` with `confirmed: false` and exact answers. With `--answers FILE`: skip interview; FETCH copies FILE to `run/rows.json`.
 
@@ -96,6 +96,8 @@ Watch prints one `verdict L<a>: <outcome> (rule line <n>)` line per loan. Market
 - `column` — exact annex header cell for annex-row `phase1`, `phase2`, `pca`; otherwise `null`.
 
 Omit absent facts. Leave row out when loan's own section lacks fact, annex cell is `NAP` or blank, or date is non-date text such as `Various`. Never write "not disclosed" row. Never invent number, date, name or quote. Never join, edit, compute or round quote. No prospectus: `rows` empty.
+
+Verbatim single-line rule: copy exact substring from one numbered line of `passages.md` matching `lines_ref`. Never join text across two lines. Never change spaces, hyphens, dashes (`-`, `–`, `—`), pipes (` | `), or punctuation. For table or annex row, copy cells in printed order without trimming empty `|  |` cells or reordering columns. Copy Unicode characters verbatim (non-breaking space, curly quotes, ligatures like `ﬁ`); never retype as ASCII.
 
 ## Interview (property mode)
 
