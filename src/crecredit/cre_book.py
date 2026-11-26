@@ -7,6 +7,8 @@ from datetime import date, datetime, timezone
 from decimal import Decimal, DecimalException
 
 from . import abs as abs_mod
+from . import cre_measures
+from . import loans
 from . import policy as policy_mod
 from . import rows
 
@@ -26,11 +28,7 @@ _NOT_REPORTED = "not reported"
 _MONTH_SUFFIX = re.compile(r"_M(\d{6})$")
 _LOCATOR_MONTH = re.compile(r"@(\d{6})\s*$")
 _DIGITS = re.compile(r"\D")
-
-_DSCR_ELEMENT = "mostRecentDebtServiceCoverageNetOperatingIncomePercentage"
-_DSCR_UW_ELEMENT = "debtServiceCoverageNetOperatingIncomeSecuritizationPercentage"
-_OCCUPANCY_ELEMENT = "mostRecentPhysicalOccupancyPercentage"
-_OCCUPANCY_UW_ELEMENT = "physicalOccupancySecuritizationPercentage"
+_FLAG_MEASURES = ("dscr", "dscr_uw", "occupancy", "occupancy_uw")
 
 
 def iter_rows(value):
@@ -160,27 +158,53 @@ def _policy_number(policy, dotted):
     return policy_mod.value(policy, dotted)
 
 
-def _find_property_element(row_map, prefix, element):
-    tail = "_" + element
-    head = prefix + "_P"
-    for row_id, row in row_map.items():
-        if row_id.startswith(head) and row_id.endswith(tail):
-            return row
-    return None
-
-
-def _measure(row_map, prefix, suffix, element):
+def _measure(row_map, prefix, suffix):
     row = row_map.get("{0}_{1}".format(prefix, suffix))
-    if row is not None:
-        number = _decimal(row.get("value"))
-        if number is not None:
-            return number, [row["id"]]
-    raw = _find_property_element(row_map, prefix, element)
-    refs = [raw["id"]] if raw is not None else []
-    if raw is None:
-        return None, refs
-    number = _decimal(raw.get("value"))
-    return number, refs
+    if row is None:
+        return None, []
+    number = _decimal(row.get("value"))
+    return number, [row["id"]]
+
+
+def _ensure_month_measures(row_map, prefix, policy):
+    missing = [
+        name for name in _FLAG_MEASURES
+        if "{0}_{1}".format(prefix, name) not in row_map
+    ]
+    if not missing:
+        return
+    base_rows = {}
+    has_xml = False
+    for key, row in row_map.items():
+        if not isinstance(row, dict) or not isinstance(row.get("id"), str):
+            continue
+        base_id = strip_month_suffix(row["id"])
+        if key != base_id:
+            continue
+        if row.get("kind") == "xml":
+            has_xml = True
+        copied = dict(row)
+        copied["id"] = base_id
+        base_rows[base_id] = copied
+    if not has_xml:
+        return
+    xml_rows = [row for row in base_rows.values() if row.get("kind") == "xml"]
+    if "dscr" in missing or "occupancy" in missing:
+        codes = abs_mod._load_codes()
+        for row in loans.aggregate(prefix, xml_rows, codes):
+            row_id = row["id"]
+            if row_id not in row_map:
+                row_map[row_id] = row
+            if row_id not in base_rows:
+                base_rows[row_id] = row
+    if "dscr_uw" in missing or "occupancy_uw" in missing:
+        computed = cre_measures.measures(
+            prefix, list(base_rows.values()), policy, "loan"
+        )
+        for row in computed:
+            row_id = row["id"]
+            if row_id not in row_map:
+                row_map[row_id] = row
 
 
 def _status(row_map, prefix, name, field, token):
@@ -298,15 +322,15 @@ def _evaluate(name, row_map, prefix, policy, mode, as_of):
         return _result(None, _NOT_APPLICABLE, [])
 
     if name == "dscr_below_floor":
-        number, refs = _measure(row_map, prefix, "dscr", _DSCR_ELEMENT)
+        number, refs = _measure(row_map, prefix, "dscr")
         if number is None:
             return _result(None, _NOT_REPORTED, refs)
         raised = number < _policy_number(policy, "flags.dscr_below_floor")
         return _result(raised, _word(raised), refs)
 
     if name == "dscr_drop":
-        current, current_refs = _measure(row_map, prefix, "dscr", _DSCR_ELEMENT)
-        uw, uw_refs = _measure(row_map, prefix, "dscr_uw", _DSCR_UW_ELEMENT)
+        current, current_refs = _measure(row_map, prefix, "dscr")
+        uw, uw_refs = _measure(row_map, prefix, "dscr_uw")
         refs = current_refs + uw_refs
         if current is None or uw is None:
             return _result(None, _NOT_REPORTED, refs)
@@ -315,12 +339,8 @@ def _evaluate(name, row_map, prefix, policy, mode, as_of):
         return _result(raised, _word(raised), refs)
 
     if name == "occupancy_drop":
-        current, current_refs = _measure(
-            row_map, prefix, "occupancy", _OCCUPANCY_ELEMENT
-        )
-        uw, uw_refs = _measure(
-            row_map, prefix, "occupancy_uw", _OCCUPANCY_UW_ELEMENT
-        )
+        current, current_refs = _measure(row_map, prefix, "occupancy")
+        uw, uw_refs = _measure(row_map, prefix, "occupancy_uw")
         refs = current_refs + uw_refs
         if current is None or uw is None:
             return _result(None, _NOT_REPORTED, refs)
@@ -423,6 +443,8 @@ def flags(prefix, rows_by_month, policy, mode, as_of=None):
     groups = _group_rows(rows_by_month)
     for month in sorted(groups):
         row_map = _row_map(groups[month])
+        if mode != "property":
+            _ensure_month_measures(row_map, prefix, policy)
         label = None
         refs = []
         if mode != "property":

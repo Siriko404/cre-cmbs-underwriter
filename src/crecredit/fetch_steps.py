@@ -449,6 +449,11 @@ def _fetch_abs(manifest, selected, cik, client, cache, entry):
             url = _doc_url(cik, accession, name)
             data = _as_bytes(client.get(url))
         path = _add_file(manifest, relative, url, data)
+        filed = filing.get("filing_date")
+        manifest.setdefault("abs_filing_dates", {})[accession] = (
+            filed.isoformat() if hasattr(filed, "isoformat")
+            else str(filed) if filed is not None else None
+        )
         if latest is None:
             latest = path
     return latest

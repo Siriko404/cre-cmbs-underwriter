@@ -1,0 +1,90 @@
+{
+  "mode": "loan",
+  "asset": "13",
+  "rows": [
+    {
+      "id": "L13_whole_cutoff_balance",
+      "field": "whole_cutoff_balance",
+      "passage_id": "P2",
+      "file": "sources/prospectus/lines.txt",
+      "lines_ref": 6752,
+      "quote": "13 | GACC | Crenshaw Plaza | 01/23/20 | 51,300,000 | 12/23/19 | 60.4% | 31,000,000 | 225 | 31,000,000 | 225 | 3.3% | No | No | 4.21600 | 0.02503 | 4.19097 | Actual/360 | 110,426.02 | 1,325,112.24 | 01/23/20 | 03/06/20",
+      "printed": "31,000,000",
+      "scale": 1,
+      "value": 31000000,
+      "column": null
+    },
+    {
+      "id": "L13_whole_original_balance",
+      "field": "whole_original_balance",
+      "passage_id": "P2",
+      "file": "sources/prospectus/lines.txt",
+      "lines_ref": 6752,
+      "quote": "13 | GACC | Crenshaw Plaza | 01/23/20 | 51,300,000 | 12/23/19 | 60.4% | 31,000,000 | 225 | 31,000,000 | 225 | 3.3% | No | No | 4.21600 | 0.02503 | 4.19097 | Actual/360 | 110,426.02 | 1,325,112.24 | 01/23/20 | 03/06/20",
+      "printed": "31,000,000",
+      "scale": 1,
+      "value": 31000000,
+      "column": null
+    },
+    {
+      "id": "L13_dscr_uw_ps",
+      "field": "dscr_uw_ps",
+      "passage_id": "P5",
+      "file": "sources/prospectus/lines.txt",
+      "lines_ref": 7270,
+      "quote": "13 | GACC | Crenshaw Plaza | 4,637,974 | 1,914,660 | 2,723,314 | 161,219 | 2,562,095 | 2.06 | 1.93 | 8.8% | 8.3% | Fee |  |  | ",
+      "printed": "2.06",
+      "scale": 1,
+      "value": 2.06,
+      "column": null
+    },
+    {
+      "id": "L13_appraised_value",
+      "field": "appraised_value",
+      "passage_id": "P2",
+      "file": "sources/prospectus/lines.txt",
+      "lines_ref": 6752,
+      "quote": "13 | GACC | Crenshaw Plaza | 01/23/20 | 51,300,000 | 12/23/19 | 60.4% | 31,000,000 | 225 | 31,000,000 | 225 | 3.3% | No | No | 4.21600 | 0.02503 | 4.19097 | Actual/360 | 110,426.02 | 1,325,112.24 | 01/23/20 | 03/06/20",
+      "printed": "51,300,000",
+      "scale": 1,
+      "value": 51300000,
+      "column": null
+    },
+    {
+      "id": "L13_appraisal_date",
+      "field": "appraisal_date",
+      "passage_id": "P2",
+      "file": "sources/prospectus/lines.txt",
+      "lines_ref": 6752,
+      "quote": "13 | GACC | Crenshaw Plaza | 01/23/20 | 51,300,000 | 12/23/19 | 60.4% | 31,000,000 | 225 | 31,000,000 | 225 | 3.3% | No | No | 4.21600 | 0.02503 | 4.19097 | Actual/360 | 110,426.02 | 1,325,112.24 | 01/23/20 | 03/06/20",
+      "printed": null,
+      "scale": null,
+      "value": null,
+      "column": null
+    },
+    {
+      "id": "L13_sponsor",
+      "field": "sponsor",
+      "passage_id": "P9",
+      "file": "sources/prospectus/lines.txt",
+      "lines_ref": 7965,
+      "quote": "13 | GACC | Crenshaw Plaza | Rainbow Women’s Retail Group | 8,397 | 01/31/21 |  | Acquisition | Drew Orenstein, Kevin Wiser, Natalie Roberts | Yes | Hard | Springing",
+      "printed": null,
+      "scale": null,
+      "value": null,
+      "column": null
+    },
+    {
+      "id": "L13_largest_tenant_ps",
+      "field": "largest_tenant_ps",
+      "passage_id": "P8",
+      "file": "sources/prospectus/lines.txt",
+      "lines_ref": 7791,
+      "quote": "13 | GACC | Crenshaw Plaza |  | No | Ralph’s Market | 46,333 | 05/31/24 |  | Rite Aid Drug Store | 20,160 | 12/01/29 |  | Bargain Discount Store | 12,300 | 10/31/27 |  | Fitness 19 | 10,020 | 12/31/28",
+      "printed": null,
+      "scale": null,
+      "value": null,
+      "column": null
+    }
+  ]
+}
