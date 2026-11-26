@@ -19,7 +19,7 @@ from . import prospectus
 from . import rows
 from .mathx import constant
 
-_ID = re.compile(r"[A-Za-z0-9_]+")
+_ID = re.compile(r"[A-Za-z0-9_-]+")
 _TAG = re.compile(r"<[^>]*>")
 _NON_ALNUM = re.compile(r"[^a-z0-9]+")
 _CELL_REF = re.compile(r"^([A-Za-z]+)(\d+)$")

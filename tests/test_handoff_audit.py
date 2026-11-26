@@ -260,6 +260,16 @@ class AuditTests(unittest.TestCase):
             ["mismatch 65.5% vs L6_ltv=0.65"],
         )
 
+    def test_hyphen_asset_citation(self):
+        line = "Balance 40,000,000 USD [L12-029_balance]"
+        self.assertEqual(
+            handoff.audit(line, [], [calc("L12-029_balance", "40000000")]), []
+        )
+        self.assertEqual(
+            handoff.audit(line, [], []),
+            ["unknown row L12-029_balance"],
+        )
+
     def test_non_figures_d30(self):
         page = "\n".join([
             "Form 424B2; coverage 3+ units; threshold 10,000+ population.",

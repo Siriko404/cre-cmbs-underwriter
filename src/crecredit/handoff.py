@@ -7,7 +7,7 @@ from decimal import Decimal, DecimalException, ROUND_HALF_UP
 
 from .rows import fmt_decimal
 
-_ID_BODY = r"[A-Za-z0-9_]+"
+_ID_BODY = r"[A-Za-z0-9_-]+"
 _CITATION = re.compile(r"\[(" + _ID_BODY + r")\]")
 
 NON_FIGURES = [
