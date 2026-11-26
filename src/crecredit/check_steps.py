@@ -300,6 +300,7 @@ def _loan_mode(run_dir: Path, request: dict, now):
             "scale": r.get("scale"),
             "value": value,
             "column": r.get("column"),
+            "passage_id": r.get("passage_id"),
         })
 
     all_rows = xml_rows + ai_text_rows
