@@ -620,12 +620,16 @@ def annualization(prefix, rows, whole_share):
         return unclear("annualization unclear")
     if share <= 0:
         return not_computed("whole share is zero")
-    if months is None or months <= 0:
-        period_rows = [
-            properties.get(index, {}).get(element)
-            for index in indices for element in (_START, _END)
+    if months is not None and months <= 0:
+        months = None  # C-AR (task 55): no usable financial period; spec 5.1 ratio needs no months
+    period_refs = []
+    if months is None:  # the label still cites the financials date rows (missing or invalid)
+        period_refs = [
+            row["id"] for row in (
+                properties.get(index, {}).get(element)
+                for index in indices for element in (_START, _END)
+            ) if isinstance(row, dict) and row.get("id")
         ]
-        return not_computed("financial period missing", period_rows)
 
     denominator = Decimal(12) * total * share
     ratio = ds / denominator
@@ -656,13 +660,15 @@ def annualization(prefix, rows, whole_share):
             ]
     if Decimal("0.97") <= ratio <= Decimal("1.04"):
         note = "annual (debt service / (12 x scheduled P&I x whole share) = {0})".format(ratio)
+    elif months is None:
+        note = "unclear (ratio = {0}; financial period missing)".format(ratio)
     elif months < 12 and abs(
         ratio - Decimal(months) / Decimal(12)
     ) <= Decimal("0.04"):
         note = "period ({0} months; ratio = {1})".format(months, ratio)
     else:
         note = "unclear (ratio = {0}, {1} months)".format(ratio, months)
-    return basis_rows + [ratio_row, _note(class_id, note, [ratio_id])]
+    return basis_rows + [ratio_row, _note(class_id, note, [ratio_id] + period_refs)]
 
 
 def _int_element(loan, element):

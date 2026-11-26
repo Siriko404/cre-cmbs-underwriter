@@ -458,7 +458,8 @@ class PinTests(unittest.TestCase):
         )
         result = loans.annualization("L6", no_period, Decimal(1))
         note = [r for r in result if r["id"] == "L6_annualization"][0]
-        self.assertEqual(note["text"], "not computed (financial period missing)")
+        # C-AR (task 55): spec 5.1 ratio = 1200 / (12 * 100 * 1) = 1.0 needs no months -> annual.
+        self.assertTrue(note["text"].startswith("annual ("), note["text"])
 
         _, no_pi = self._asset(
             {"mostRecentDebtServiceCoverageCode": "F"},
