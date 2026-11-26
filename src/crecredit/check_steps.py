@@ -12,9 +12,12 @@ from . import cite, csv_writer, errors, loans, paths, policy, property_mode, row
 from . import cmhc
 
 
-def _xml_rows_for_run(run_dir: Path, request: dict):
+def _xml_rows_for_run(run_dir: Path, request: dict, xml_cache=None, parsed_files=None):
     asset_str = str(request.get("asset"))
-    return _xml_rows_for_asset(run_dir, asset_str, request.get("as_of"))
+    return _xml_rows_for_asset(
+        run_dir, asset_str, request.get("as_of"),
+        xml_cache=xml_cache, parsed_files=parsed_files,
+    )
 
 
 def _load_json(path: Path, missing_ok: bool = False):
@@ -107,7 +110,9 @@ def _xml_unit(element: str) -> str:
     return ""
 
 
-def _xml_rows_for_asset(run_dir: Path, asset_str: str, as_of=None):
+def _xml_rows_for_asset(
+    run_dir: Path, asset_str: str, as_of=None, xml_cache=None, parsed_files=None
+):
     asset_str = str(asset_str)
     if asset_str.upper().startswith("L"):
         asset_str = asset_str[1:]
@@ -115,10 +120,19 @@ def _xml_rows_for_asset(run_dir: Path, asset_str: str, as_of=None):
     files = sorted(abs_dir.glob("*.xml"))
     if not files:
         raise errors.StepFailed("check", "no ABS-EE xml files found")
-    # parse all, get end dates
+    # parse all once per file, get end dates
     parsed_list = []
     for path in files:
-        parsed = loans.parse(path)
+        key = path.resolve()
+        if parsed_files is not None and key in parsed_files:
+            parsed = parsed_files[key]
+        else:
+            root = cite.load_xml_root(path, xml_cache)
+            if root is None:
+                raise errors.StepFailed("check", "ABS-EE xml file not readable")
+            parsed = loans.parse_root(root)
+            if parsed_files is not None:
+                parsed_files[key] = parsed
         if asset_str not in parsed:
             available = ", ".join(sorted(parsed.keys()))
             accession = path.stem
@@ -244,7 +258,11 @@ def _loan_mode(run_dir: Path, request: dict, now):
         prospectus = manifest.get("prospectus")
 
     # XML rows
-    xml_rows, file_as_of = _xml_rows_for_run(run_dir, request)
+    xml_cache: dict = {}
+    parsed_files: dict = {}
+    xml_rows, file_as_of = _xml_rows_for_run(
+        run_dir, request, xml_cache=xml_cache, parsed_files=parsed_files
+    )
 
     # AI rows
     rows_path = run_dir / "rows.json"
@@ -286,7 +304,7 @@ def _loan_mode(run_dir: Path, request: dict, now):
 
     all_rows = xml_rows + ai_text_rows
     # decode coded fields already done; check rows
-    kept_rows, rejected = cite.check_rows(all_rows, run_dir)
+    kept_rows, rejected = cite.check_rows(all_rows, run_dir, xml_cache=xml_cache)
 
     # uncovered lines
     lines_path = run_dir / "sources" / "prospectus" / "lines.txt"
@@ -545,16 +563,21 @@ def _simple_mode(run_dir: Path, request: dict, now, mode: str):
         loans = request.get("loans")
         if not loans:
             loans = [request.get("asset")]
+        xml_cache: dict = {}
+        parsed_files: dict = {}
         xml_rows = []
         file_as_of = None
         for a in loans:
             a_str = str(a)
             if a_str.upper().startswith("L"):
                 a_str = a_str[1:]
-            rows, fao = _xml_rows_for_asset(run_dir, a_str, request.get("as_of"))
+            rows, fao = _xml_rows_for_asset(
+                run_dir, a_str, request.get("as_of"),
+                xml_cache=xml_cache, parsed_files=parsed_files,
+            )
             xml_rows.extend(rows)
             file_as_of = fao
-        kept_rows, rejected = cite.check_rows(xml_rows, run_dir)
+        kept_rows, rejected = cite.check_rows(xml_rows, run_dir, xml_cache=xml_cache)
         rejected_list = [{"id": r.get("id"), "reason": reason} for r, reason in rejected]
         new_round = _current_round(run_dir) + 1
         if new_round > 2:

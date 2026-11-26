@@ -50,6 +50,10 @@ def _sizing_reason(index: dict, mode: str, ids: dict) -> str | None:
     if not isinstance(text, str) or not text.startswith("annual"):
         if isinstance(text, str) and text.startswith("period"):
             return _PERIOD_REASON
+        if (isinstance(text, str)
+                and text.startswith("not computed (")
+                and text.endswith(")")):
+            return text[len("not computed ("):-1]
         return "annualization unclear"
 
     if mode != "property":
@@ -191,14 +195,22 @@ def _build(prefix: str, rows_input, policy: dict, mode: str) -> list[dict]:
                 "{0} + {1}".format(ids["rate"], rows.fmt_decimal(rate_add)),
                 policy_line=structure,
             ))
-            payment_constant = constant(rate, amortization)
-            result.append(rows.derived(
-                constant_id, payment_constant, [rate_id],
-                "constant({0}, {1})".format(
-                    rate_id, rows.fmt_decimal(amortization)),
-                policy_line=structure,
-            ))
-            sized = reason is None
+            if amortization is None or amortization <= 0:
+                result.append(_note(
+                    constant_id, "not computed (amortization years is zero)",
+                    [rate_id], policy_line=structure,
+                ))
+                sized = False
+                reason = "amortization years is zero"
+            else:
+                payment_constant = constant(rate, amortization)
+                result.append(rows.derived(
+                    constant_id, payment_constant, [rate_id],
+                    "constant({0}, {1})".format(
+                        rate_id, rows.fmt_decimal(amortization)),
+                    policy_line=structure,
+                ))
+                sized = reason is None
 
         amount_ids = [
             prefix + "_" + structure + "_" + suffix
@@ -233,6 +245,21 @@ def _build(prefix: str, rows_input, policy: dict, mode: str) -> list[dict]:
         sizing_dscr = as_decimal(policy["sizing"]["dscr"])
         sizing_ltv = as_decimal(policy["sizing"]["ltv"])
         sizing_debt_yield = as_decimal(policy["sizing"]["debt_yield"])
+        if (sizing_dscr is None or sizing_dscr <= 0
+                or sizing_debt_yield is None or sizing_debt_yield <= 0
+                or payment_constant is None or payment_constant <= 0):
+            zero_reason = (
+                "sizing DSCR is zero" if (sizing_dscr is None or sizing_dscr <= 0)
+                else "sizing debt yield is zero" if (sizing_debt_yield is None or sizing_debt_yield <= 0)
+                else "mortgage constant is zero"
+            )
+            text = "not computed ({0})".format(zero_reason)
+            for row_id in amount_ids:
+                result.append(_note(row_id, text, [], policy_line=structure, reason=zero_reason))
+            result.append(_note(binding_id, text, [amount_ids[-1]], policy_line=structure, binding=None, reason=zero_reason))
+            result.append(_note(dscr_at_id, text, [amount_ids[-1]], policy_line=structure, reason=zero_reason))
+            result.append(_note(covenant_id, "fail", [dscr_at_id], policy_line=structure, ok=False, reason=zero_reason))
+            continue
         amount_dscr = noi / (sizing_dscr * payment_constant)
         amount_ltv = sizing_ltv * valuation
         amount_dy = noi / sizing_debt_yield
@@ -242,6 +269,16 @@ def _build(prefix: str, rows_input, policy: dict, mode: str) -> list[dict]:
         }
         binding = binding_constraint(amount_dscr, amount_ltv, amount_dy)
         amount = amounts[binding]
+        if amount == 0:
+            text = "not computed (sized amount is zero)"
+            result.append(rows.derived(amount_ids[0], amount_dscr, [ids["noi"], constant_id], "{0} / ({1} * {2})".format(ids["noi"], rows.fmt_decimal(sizing_dscr), constant_id), policy_line=structure))
+            result.append(rows.derived(amount_ids[1], amount_ltv, [ids["valuation"]], "{0} * {1}".format(rows.fmt_decimal(sizing_ltv), ids["valuation"]), policy_line=structure))
+            result.append(rows.derived(amount_ids[2], amount_dy, [ids["noi"]], "{0} / {1}".format(ids["noi"], rows.fmt_decimal(sizing_debt_yield)), policy_line=structure))
+            result.append(rows.derived(amount_ids[3], amount, amount_ids[:3], "min({0}, {1}, {2})".format(*amount_ids[:3]), policy_line=structure))
+            result.append(_note(binding_id, binding, amount_ids[:3], policy_line=structure, binding=binding))
+            result.append(_note(dscr_at_id, text, [ids["noi"], amount_ids[3], constant_id], policy_line=structure))
+            result.append(_note(covenant_id, "fail", [dscr_at_id], policy_line=structure, ok=False))
+            continue
         dscr_at = noi / (amount * payment_constant)
         ok = dscr_at >= covenant - _TOL
 

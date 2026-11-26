@@ -110,12 +110,12 @@ CASES = [
         "cik": "1822166",
         "asset": "16-002",
         "measures": {
-            "ltv": "not computed (balance missing)",
+            "ltv": "not computed (split status unknown)",
             "dscr": "not computed (debt service is zero or missing)",
             "dscr_uw": "not computed (underwritten DSCR missing)",
             "occupancy": D("0.86"),
             "occupancy_uw": D("0.91"),
-            "debt_yield": "not computed (scheduled P&I missing)",
+            "debt_yield": "not computed (split status unknown)",
         },
         "months": {
             "202608": ("not reported", "not reported", "not raised", "not reported", "not reported", "not raised", "not raised"),

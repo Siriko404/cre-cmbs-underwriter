@@ -177,6 +177,13 @@ class FinishLoanTests(unittest.TestCase):
 
             csv_writer.write_data(run / "data.csv", [
                 {
+                    "id": "L6_loanStructureCode",
+                    "value": None, "unit": "", "class": "filed",
+                    "source": "sources/abs/a.xml",
+                    "locator": "asset=6/loan/loanStructureCode@202610",
+                    "quote": "WL", "as_of": "2026-10-31",
+                },
+                {
                     "id": "L6_reportPeriodEndScheduledLoanBalanceAmount",
                     "value": Decimal("10000000"), "unit": "USD", "class": "filed",
                     "source": "sources/abs/a.xml",
@@ -302,7 +309,8 @@ class FinishLoanTests(unittest.TestCase):
             xml_rel = "trusts/9999999/" + ACC3 + ".xml"
             xml_path = cache / xml_rel
             xml = xml_path.read_text(encoding="utf-8").replace(
-                "</assets>", "<loanStructureCode>A1</loanStructureCode>\n</assets>"
+                "<loanStructureCode>WL</loanStructureCode>",
+                "<loanStructureCode>A1</loanStructureCode>",
             )
             xml_path.write_text(xml, encoding="utf-8")
             index["sha256"][xml_rel] = hashlib.sha256(xml.encode("utf-8")).hexdigest()

@@ -58,7 +58,7 @@ _CELL_LOCATOR = re.compile(
     r"^(.*?)!([A-Za-z]+\d+) \((rel:[a-d]|suppressed:\*\*)\)$"
 )
 _ABS_SOURCE = re.compile(r"(?:^|/)abs/([^/]+)\.xml$")
-_FORMULA_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*")
+_FORMULA_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_-]*(?:\.[A-Za-z0-9_-]+)*")
 _EARLIER_MONTH_SUFFIXES = (
     "noi",
     "ds",
@@ -307,8 +307,9 @@ def _earlier_month_measures(
     )
     split_row = next((r for r in split_rows if r["id"] == prefix + "_split"), None)
     whole_balance, _ = loans.whole_share(prefix, normalized + text_rows)
-    share = Decimal(1)
-    if split_row and split_row.get("split"):
+    if split_row is not None and split_row.get("split") is None:
+        share = None
+    elif split_row and split_row.get("split"):
         trust_id = prefix + "_reportPeriodEndScheduledLoanBalanceAmount"
         trust_row = next((r for r in normalized if r["id"] == trust_id), None)
         trust_balance = _decimal(trust_row.get("value")) if trust_row else None
@@ -317,6 +318,8 @@ def _earlier_month_measures(
             if whole_balance is not None and trust_balance not in (None, 0)
             else None
         )
+    else:
+        share = Decimal(1)
     annualization = loans.annualization(
         prefix, normalized + aggregate + split_rows + text_rows, share
     )
@@ -423,8 +426,9 @@ def _compute_loan(data_rows: list[dict], request: dict, pol: dict) -> list[dict]
     )
     split_row = next((row for row in split_rows if row["id"] == prefix + "_split"), None)
     whole_balance, used_original = loans.whole_share(prefix, xml_rows + text_rows)
-    share = Decimal(1)
-    if split_row and split_row.get("split"):
+    if split_row is not None and split_row.get("split") is None:
+        share = None
+    elif split_row and split_row.get("split"):
         trust_id = prefix + "_reportPeriodEndScheduledLoanBalanceAmount"
         trust_row = next((row for row in xml_rows if row.get("id") == trust_id), None)
         trust_balance = _decimal(trust_row.get("value")) if trust_row else None
@@ -433,6 +437,8 @@ def _compute_loan(data_rows: list[dict], request: dict, pol: dict) -> list[dict]
             if whole_balance is not None and trust_balance not in (None, 0)
             else None
         )
+    else:
+        share = Decimal(1)
     share_fallback = []
     if used_original:
         share_fallback.append(rows.note(

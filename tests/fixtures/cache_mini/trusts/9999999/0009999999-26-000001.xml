@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <assets>
 <assetNumber>6</assetNumber>
+<loanStructureCode>WL</loanStructureCode>
 <reportingPeriodEndDate>2026-08-31</reportingPeriodEndDate>
 <originationDate>2020-10-31</originationDate>
 <maturityDate>2030-10-31</maturityDate>

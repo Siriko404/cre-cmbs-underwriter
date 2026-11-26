@@ -17,6 +17,8 @@ def constant(rate: Decimal, years: Decimal) -> Decimal:
     """
     r = _as_decimal(rate)
     n = _as_decimal(years)
+    if n <= 0:
+        raise ValueError("amortization years must be positive")
     with localcontext() as ctx:
         ctx.prec = 28
         if r == 0:

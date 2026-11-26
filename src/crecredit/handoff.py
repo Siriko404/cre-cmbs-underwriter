@@ -5,9 +5,10 @@ from __future__ import annotations
 import re
 from decimal import Decimal, DecimalException, ROUND_HALF_UP
 
+from . import abs as abs_mod
 from .rows import fmt_decimal
 
-_ID_BODY = r"[A-Za-z0-9_-]+"
+_ID_BODY = r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*"
 _CITATION = re.compile(r"\[(" + _ID_BODY + r")\]")
 
 NON_FIGURES = [
@@ -38,6 +39,10 @@ NON_FIGURES = [
     ),
     re.compile(r"(?m)^\s*\d+\.\s"),
     re.compile(r"(?m)^#{1,6}\s+\d+[\d.]*\s"),
+    re.compile(r"Trust:\s*[^;\n]+"),
+    re.compile(r"\bCIK\s+\d+\b"),
+    re.compile(r"\basset\s+L" + _ID_BODY + r"\b"),
+    re.compile(r"\bperiod\s*\(\d+\s+months?;\s*ratio\s*=\s*[^)]+\)"),
     _CITATION,
 ]
 
@@ -127,6 +132,42 @@ def _next_tag(tags, position):
     return None
 
 
+def _row_texts(row: dict) -> list[str]:
+    texts: list[str] = []
+    for key in ("quote", "note"):
+        raw = row.get(key)
+        if isinstance(raw, str) and raw.strip():
+            texts.append(raw)
+    locator = row.get("locator")
+    quote = row.get("quote")
+    if isinstance(locator, str) and isinstance(quote, str) and quote.strip():
+        tail = locator.rsplit("/", 1)[-1].split("@", 1)[0]
+        try:
+            decoded = abs_mod.decode(tail, quote.strip())
+            if isinstance(decoded, str) and decoded.strip():
+                texts.append(decoded)
+        except Exception:
+            pass
+    return texts
+
+
+def _in_row_text(segment: str, span: tuple[int, int], row: dict) -> bool:
+    """Return True when span falls inside the cited row's verbatim quote, note, or decoded code."""
+    for raw in _row_texts(row):
+        cleaned = " ".join(raw.replace("|", "/").splitlines()).strip()
+        if not cleaned:
+            continue
+        start = 0
+        while True:
+            pos = segment.find(cleaned, start)
+            if pos == -1:
+                break
+            if pos <= span[0] and span[1] <= pos + len(cleaned):
+                return True
+            start = pos + 1
+    return False
+
+
 def _filed_quote_line(line: str, data_rows) -> bool:
     without_tags = _CITATION.sub(" ", line).strip()
     for row in data_rows:
@@ -204,6 +245,10 @@ def audit(md: str, data_rows, calcs_rows) -> list[str]:
                         problems.append(
                             f"mismatch {printed} vs {row_id}={fmt_decimal(value)}"
                         )
+                elif not _in_row_text(segment, span, row):
+                    problems.append(
+                        f"uncited number {printed} on line {line_number}"
+                    )
                 if row.get("class") == "user":
                     if "[cited]" in label_text:
                         problems.append(f"user row {row_id} printed as [cited]")

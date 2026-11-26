@@ -19,7 +19,7 @@ from . import prospectus
 from . import rows
 from .mathx import constant
 
-_ID = re.compile(r"[A-Za-z0-9_-]+")
+_ID = re.compile(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*")
 _TAG = re.compile(r"<[^>]*>")
 _NON_ALNUM = re.compile(r"[^a-z0-9]+")
 _CELL_REF = re.compile(r"^([A-Za-z]+)(\d+)$")
@@ -139,7 +139,71 @@ def _child_text(scope, name):
     return child[0].text if child[0].text is not None else ""
 
 
-def check_xml(row, run_dir) -> tuple[bool, str]:
+def _index_xml_root(root) -> dict:
+    """Index an ABS-EE XML root once by assetNumber -> list of indexed scopes."""
+    by_asset: dict[str, list[dict]] = {}
+    for node in root.iter():
+        asset_children = _direct_children(node, "assetNumber")
+        if not asset_children:
+            continue
+        key = (asset_children[0].text or "").strip()
+        loan_children: dict[str, list[str]] = {}
+        properties: list[dict[str, list[str]]] = []
+        for child in list(node):
+            name = _local(child.tag)
+            loan_children.setdefault(name, []).append(
+                child.text if child.text is not None else ""
+            )
+            if name == "property":
+                prop_children: dict[str, list[str]] = {}
+                for part in list(child):
+                    pname = _local(part.tag)
+                    prop_children.setdefault(pname, []).append(
+                        part.text if part.text is not None else ""
+                    )
+                properties.append(prop_children)
+        by_asset.setdefault(key, []).append(
+            {"loan": loan_children, "properties": properties}
+        )
+    return by_asset
+
+
+def load_xml_root(path: Path, xml_cache: dict | None = None):
+    """Parse an XML file at most once per xml_cache, returning its root."""
+    key = path.resolve()
+    if xml_cache is not None and key in xml_cache:
+        entry = xml_cache[key]
+        return None if entry is None else entry["root"]
+    try:
+        root = ET.parse(path).getroot()
+    except (ET.ParseError, OSError):
+        if xml_cache is not None:
+            xml_cache[key] = None
+        return None
+    if xml_cache is not None:
+        xml_cache[key] = {"root": root, "index": None}
+    return root
+
+
+def _get_xml_index(path: Path, xml_cache: dict | None):
+    key = path.resolve()
+    if xml_cache is not None and key in xml_cache:
+        entry = xml_cache[key]
+        if entry is None:
+            return None
+        if entry["index"] is None:
+            entry["index"] = _index_xml_root(entry["root"])
+        return entry["index"]
+    root = load_xml_root(path, xml_cache)
+    if root is None:
+        return None
+    indexed = _index_xml_root(root)
+    if xml_cache is not None:
+        xml_cache[key]["index"] = indexed
+    return indexed
+
+
+def check_xml(row, run_dir, xml_cache: dict | None = None) -> tuple[bool, str]:
     file = row.get("file")
     if not isinstance(file, str):
         return False, "file missing"
@@ -165,19 +229,10 @@ def check_xml(row, run_dir) -> tuple[bool, str]:
     raw_text = row.get("raw_text")
     if not isinstance(raw_text, str):
         return False, "raw_text missing"
-    try:
-        root = ET.parse(path).getroot()
-    except (ET.ParseError, OSError):
+    indexed = _get_xml_index(path, xml_cache)
+    if indexed is None:
         return False, "file not readable"
-    assets = [
-        node for node in root.iter() if _direct_children(node, "assetNumber")
-    ]
-    matches = [
-        node
-        for node in assets
-        if (_child_text(node, "assetNumber") or "").strip()
-        == str(asset_number).strip()
-    ]
+    matches = indexed.get(str(asset_number).strip(), [])
     if len(matches) != 1:
         return False, "asset not found"
     scope = matches[0]
@@ -185,14 +240,15 @@ def check_xml(row, run_dir) -> tuple[bool, str]:
         index = row.get("property_index")
         if not isinstance(index, int) or isinstance(index, bool) or index < 0:
             return False, "property_index invalid"
-        properties = _direct_children(scope, "property")
+        properties = scope["properties"]
         if index >= len(properties):
             return False, "property not found"
-        scope = properties[index]
-    children = _direct_children(scope, element)
+        children = properties[index].get(element, [])
+    else:
+        children = scope["loan"].get(element, [])
     if len(children) != 1:
         return False, "element not found"
-    text = children[0].text if children[0].text is not None else ""
+    text = children[0]
     if text.strip() != raw_text:
         return False, "raw_text mismatch"
     value = row.get("value")
@@ -460,14 +516,20 @@ def check_cell(row, run_dir) -> tuple[bool, str]:
 _PASSAGE_LINE = re.compile(r"^\s*(\d+):\s*(.*)$")
 
 
-def _passage_rows(run_dir, passage_id):
+def _passage_rows(run_dir, passage_id, passage_cache: dict | None = None):
     try:
         path = case_path(run_dir, "passages.md")
     except ValueError:
         return None
     if not path.is_file():
         return None
-    lines = path.read_text(encoding="utf-8").splitlines()
+    key = path.resolve()
+    if passage_cache is not None and key in passage_cache:
+        lines = passage_cache[key]
+    else:
+        lines = path.read_text(encoding="utf-8").splitlines()
+        if passage_cache is not None:
+            passage_cache[key] = lines
     start = None
     for index, line in enumerate(lines):
         if re.match(r"^##\s+" + re.escape(passage_id) + r"\b", line):
@@ -510,7 +572,9 @@ def _check_passage_column(passage, quote, column, printed):
     return True, ""
 
 
-def check_text(row, run_dir) -> tuple[bool, str]:
+def check_text(
+    row, run_dir, text_cache: dict | None = None, passage_cache: dict | None = None
+) -> tuple[bool, str]:
     file = row.get("file")
     if not isinstance(file, str):
         return False, "file missing"
@@ -520,17 +584,24 @@ def check_text(row, run_dir) -> tuple[bool, str]:
         return False, "path outside run"
     if not path.is_file():
         return False, "file not found"
-    raw = path.read_text(encoding="utf-8", errors="replace")
+    key = path.resolve()
+    if text_cache is not None and key in text_cache:
+        raw, lines, norm_raw = text_cache[key]
+    else:
+        raw = path.read_text(encoding="utf-8", errors="replace")
+        lines = raw.splitlines()
+        norm_raw = norm(raw)
+        if text_cache is not None:
+            text_cache[key] = (raw, lines, norm_raw)
     lines_ref = row.get("lines_ref")
     if type(lines_ref) is not int:
         return False, "lines_ref required"
-    lines = raw.splitlines()
     if not 1 <= lines_ref <= len(lines):
         return False, "quote not on stated line"
     quote = row.get("quote")
     if not isinstance(quote, str):
         return False, "quote not found"
-    if norm(quote) not in norm(raw):
+    if norm(quote) not in norm_raw:
         return False, "quote not found"
     if norm(quote) not in norm(lines[lines_ref - 1]):
         return False, "quote not on stated line"
@@ -542,7 +613,7 @@ def check_text(row, run_dir) -> tuple[bool, str]:
             return False, "column not valid"
         passage_id = row.get("passage_id")
         if isinstance(passage_id, str) and passage_id:
-            passage = _passage_rows(run_dir, passage_id)
+            passage = _passage_rows(run_dir, passage_id, passage_cache=passage_cache)
             if not passage:
                 return False, "column not valid"
             verdict = _check_passage_column(
@@ -675,9 +746,15 @@ def _check_derived(row, rows, status, id_index):
     return False, "value mismatch"
 
 
-def check_rows(rows, run_dir) -> tuple[list[dict], list[tuple[dict, str]]]:
+def check_rows(
+    rows, run_dir, xml_cache: dict | None = None
+) -> tuple[list[dict], list[tuple[dict, str]]]:
     """Return ``(kept, rejected)``; ``rejected`` holds ``(row, reason)`` pairs."""
     run_dir = Path(run_dir)
+    if xml_cache is None:
+        xml_cache = {}
+    text_cache: dict = {}
+    passage_cache: dict = {}
     count = len(rows)
     status = [None] * count
     id_index = {}
@@ -713,9 +790,11 @@ def check_rows(rows, run_dir) -> tuple[list[dict], list[tuple[dict, str]]]:
             continue
         kind = row.get("kind")
         if kind == "text":
-            status[index] = check_text(row, run_dir)
+            status[index] = check_text(
+                row, run_dir, text_cache=text_cache, passage_cache=passage_cache
+            )
         elif kind == "xml":
-            status[index] = check_xml(row, run_dir)
+            status[index] = check_xml(row, run_dir, xml_cache=xml_cache)
         elif kind == "cell":
             status[index] = check_cell(row, run_dir)
         elif kind in ("derived", "note"):

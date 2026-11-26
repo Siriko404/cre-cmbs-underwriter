@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import re
 
-_PREFIX = re.compile(r"^(?:L\d+_|prop_)")
+_PREFIX = re.compile(r"^(?:L[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*_|prop_)")
 _MONTH = re.compile(r"_M\d{6}$")
 
 _UNIT_BY_SUFFIX = {

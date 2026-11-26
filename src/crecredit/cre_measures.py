@@ -152,6 +152,8 @@ def _annualization_state(index, prefix):
 
 def _whole_share(index, prefix):
     split = index.get(prefix + "_split")
+    if isinstance(split, dict) and split.get("split") is None:
+        return None, [split["id"]], False
     is_split = (bool(split.get("split")) if isinstance(split, dict) else False)
     if not is_split:
         return Decimal(1), [], False
@@ -188,6 +190,8 @@ def _create_balance(index, prefix, mode):
         if value is None:
             return rows.note(row_id, "not computed (balance missing)", [])
         return rows.derived(row_id, value, [src_id], src_id)
+    if split.get("split") is None:
+        return rows.note(row_id, "not computed (split status unknown)", [split["id"]])
     is_split = bool(split.get("split"))
     if not is_split:
         src_id = prefix + "_" + _BALANCE
@@ -483,6 +487,9 @@ def _dscr_uw(index, prefix):
     if payment == 0:
         return [rows.note(row_id, "not computed (periodic P&I is zero)", refs)]
     if share is None:
+        split = index.get(prefix + "_split")
+        if isinstance(split, dict) and split.get("split") is None:
+            return [rows.note(row_id, "not computed (split status unknown)", refs)]
         return [rows.note(row_id, "not computed (whole share missing)", refs)]
     if share == 0:
         return [rows.note(row_id, "not computed (whole share is zero)", refs)]
