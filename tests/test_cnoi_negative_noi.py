@@ -52,7 +52,9 @@ class NegativeNoiSensitivityTests(unittest.TestCase):
                 "L14_noi_m20_dscr": D("-0.32"),
                 "L14_noi_m20_ltv": D("5") / D("6"),
                 "L14_cap_p50_dscr": D("-0.4"),
+                "L14_cap_p50_ltv": D("5") / D("12"),
                 "L14_cap_p100_dscr": D("-0.4"),
+                "L14_cap_p100_ltv": D("1") / D("6"),
                 "L14_rate_p100_dscr": D("-200000") / (D("10000000") * constant(D("0.06"), D("30"))),
                 "L14_rate_p100_ltv": D("2") / D("3"),
                 "L14_rate_p200_dscr": D("-200000") / (D("10000000") * constant(D("0.07"), D("30"))),
@@ -62,9 +64,6 @@ class NegativeNoiSensitivityTests(unittest.TestCase):
                 self.assertNotEqual(calcs[row_id]["value"], "", f"{row_id}: {calcs[row_id]['note']}")
                 got = D(calcs[row_id]["value"])
                 self.assertLess(abs(got - want), D("1e-9"), f"{row_id}: {got} vs {want}")
-            for cap_ltv_id in ("L14_cap_p50_ltv", "L14_cap_p100_ltv"):
-                self.assertEqual(calcs[cap_ltv_id]["value"], "")
-                self.assertEqual(calcs[cap_ltv_id]["note"], "not computed (NOI not positive)")
             self.assertEqual(calcs["L14_S1_amount"]["value"], "")
             self.assertEqual(calcs["L14_S1_amount"]["note"], "not sized (NOI not positive)")
             self.assertEqual(calcs["L14_S2_amount"]["note"], "not sized (NOI not positive)")

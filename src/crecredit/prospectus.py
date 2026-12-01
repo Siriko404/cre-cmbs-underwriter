@@ -15,17 +15,18 @@ _MAX_PASSAGE_CHARS = 8000
 _MAX_PASSAGE_ROWS = 100
 _MAX_TOTAL_CHARS = 150000
 
+_LOAN_ID_PAT = r"(?:\d+[A-Za-z0-9._-]*|[A-Za-z]+\d+[A-Za-z0-9._-]*)"
 _LOAN_ANY = re.compile(
-    r"^(?:(?:Mortgage\s+)?Loan\s+(?:(?:#|No\.?)\s*(\d+)|(\d+)(?=\s*[:\-–—]|\s*$)))",
+    r"^(?:(?:Mortgage\s+)?Loan\s+(?:(?:#|No\.?)\s*(" + _LOAN_ID_PAT + r")|(" + _LOAN_ID_PAT + r")(?=\s*[:\-–—]|\s*$)))",
     re.IGNORECASE,
 )
 _ANNEX = re.compile(r"^(ANNEX|Annex) A\b", re.IGNORECASE)
 _ANNEX_NEXT = re.compile(r"^(ANNEX|Annex) [B-Z]\b", re.IGNORECASE)
 _HEADER_LABEL = re.compile(
-    r"^(?:(?:(?:prospectus|mortgage)\s+)?(?:loan|asset)(?:\s*/\s*property)?\s*)?"
+    r"^(?:(?:(?:prospectus|mortgage|control)\s+)?(?:loan|asset)?(?:\s*/\s*property)?\s*)?"
     r"(?:#|no\.?|number|id(?:\s+(?:#|no\.?|number))?)"
-    r"(?:\s*/\s*property\s*(?:#|no\.?|number|id))?"
-    r"(?:\s*(?:\(\d+\)|[*†]))*$",
+    r"(?:\s*/\s*(?:property|control)\s*(?:#|no\.?|number|id))?"
+    r"(?:\s*(?:\([A-Za-z0-9]+\)|[*†‡§¹²³]))*$",
     re.IGNORECASE,
 )
 _PREFIX_COL0_LABELS = frozenset({
@@ -33,7 +34,11 @@ _PREFIX_COL0_LABELS = frozenset({
     "control no.", "control number", "flag", "loan/property flag",
     "loan / property flag", "property flag",
 })
-_FOOTNOTE_TAIL = re.compile(r"(?:\s*(?:\(\d+\)|[*†]))+$")
+_FOOTNOTE_TAIL = re.compile(r"(?:\s*(?:\([A-Za-z0-9]+\)|[*†‡§¹²³]))+$")
+_WHOLE_LOAN_KW = re.compile(
+    r"whole\s+loan|companion\s+loan|split\s+loan|total\s+loan|pari\s+passu",
+    re.IGNORECASE,
+)
 
 _SKIP_TAGS = frozenset({"script", "style"})
 _BLOCK_TAGS = frozenset({
@@ -151,13 +156,20 @@ def _loan_heading_number(line: str) -> str | None:
     return match.group(1) or match.group(2)
 
 
+def _norm_asset_id(raw: str) -> str:
+    cleaned = _FOOTNOTE_TAIL.sub("", raw.strip()).strip()
+    cleaned = re.sub(r"^(?:loan\s*)?(?:#|no\.?)\s*", "", cleaned, flags=re.IGNORECASE).strip()
+    match = re.match(r"^0+(\d)(.*)$", cleaned)
+    if match:
+        cleaned = match.group(1) + match.group(2)
+    return cleaned.upper()
+
+
 def _loan_heading(line: str, number: str) -> bool:
     found = _loan_heading_number(line)
     if found is None:
         return False
-    if found == number:
-        return True
-    return found.isdigit() and number.isdigit() and int(found) == int(number)
+    return _norm_asset_id(found) == _norm_asset_id(number)
 
 
 def _is_row(line: str) -> bool:
@@ -174,12 +186,10 @@ def _first_cell(line: str) -> str:
 
 
 def _cell_matches_number(cell: str, number: str) -> bool:
-    cleaned = _FOOTNOTE_TAIL.sub("", cell.strip()).strip()
+    cleaned = _norm_asset_id(cell)
     if not cleaned:
         return False
-    if cleaned == number:
-        return True
-    return cleaned.isdigit() and number.isdigit() and int(cleaned) == int(number)
+    return cleaned == _norm_asset_id(number)
 
 
 def is_header_label(cell: str) -> bool:
@@ -193,14 +203,14 @@ def _header_id_col(line: str, min_cols: int = 5) -> int | None:
     cells = line.split(" | ")
     if len(cells) < min_cols:
         return None
+    # Prefer a non-prefix loan-id column over a leading prefix label like Seq./Control No.
+    for col in range(min(3, len(cells) - min_cols + 1)):
+        if not all(cells[p].strip().lower() in _PREFIX_COL0_LABELS for p in range(col)):
+            break
+        if col > 0 and is_header_label(cells[col]):
+            return col
     if is_header_label(cells[0]):
         return 0
-    if (
-        len(cells) >= min_cols + 1
-        and is_header_label(cells[1])
-        and cells[0].strip().lower() in _PREFIX_COL0_LABELS
-    ):
-        return 1
     return None
 
 
@@ -208,11 +218,17 @@ def _is_header_line(line: str) -> bool:
     return _header_id_col(line, min_cols=5) is not None
 
 
-def _is_whole_loan_header(line: str) -> int | None:
-    low = line.lower()
-    if "whole loan" not in low and "companion loan" not in low:
+def _is_whole_loan_header(line: str, context_lines: list[str] | None = None) -> int | None:
+    col = _header_id_col(line, min_cols=3)
+    if col is None:
         return None
-    return _header_id_col(line, min_cols=3)
+    if _WHOLE_LOAN_KW.search(line):
+        return col
+    if context_lines:
+        for prev in context_lines:
+            if not _is_row(prev) and _WHOLE_LOAN_KW.search(prev):
+                return col
+    return None
 
 
 def _annex_header_index(lines: list[str]) -> int | None:
@@ -270,7 +286,7 @@ def _summary_indices(
 
 
 _PAGE_BREAK = re.compile(
-    r"^(?:A-\d+(?:-\d+)?|\d+|Annex\s+A(?:-?\d+)?\s*\(continued\)|\(continued\))$",
+    r"^(?:(?:Page\s+)?A-\d+(?:-\d+)?|\d+|Annex\s+A(?:-?\d+)?\b.*\(continued\)|\(continued\))$",
     re.IGNORECASE,
 )
 
@@ -304,10 +320,12 @@ def _whole_loan_table_chunks(
     lines: list[str], number: str, limit: int, covered: set[int]
 ) -> list[list[int]]:
     """Surface split/whole-loan summary tables appearing before Annex A."""
-    wl_headers = [
-        (i, col) for i in range(limit)
-        if (col := _is_whole_loan_header(lines[i])) is not None
-    ]
+    wl_headers = []
+    for i in range(limit):
+        ctx = lines[max(0, i - 4):i]
+        col = _is_whole_loan_header(lines[i], context_lines=ctx)
+        if col is not None:
+            wl_headers.append((i, col))
     chunks: list[list[int]] = []
     for pos, (hdr, col) in enumerate(wl_headers):
         stop = wl_headers[pos + 1][0] if pos + 1 < len(wl_headers) else limit

@@ -287,7 +287,7 @@ def _property_indices(properties):
 
 
 def _months_between(first, last):
-    if first is None or last is None:
+    if first is None or last is None or last < first:
         return None
     m = (last.year * 12 + last.month) - (first.year * 12 + first.month) + 1
     return m if m >= 1 else None
@@ -972,7 +972,33 @@ def _c6_annual_ds(prefix, loan, share, share_refs, codes=None):
         )
         return _derived(ds_id, val, inputs, formula), fb
 
-    refs = [r["id"] for r in (total_row, periodic_row) if isinstance(r, dict)]
+    sched_int_row = loan.get("scheduledInterestAmount")
+    sched_int = _row_decimal(sched_int_row)
+    sched_prin_row = loan.get("scheduledPrincipalAmount")
+    sched_prin = _row_decimal(sched_prin_row)
+    if sched_int is not None:
+        pi_sum = sched_int + (sched_prin if sched_prin is not None else Decimal(0))
+        if pi_sum > 0:
+            val = Decimal(12) * pi_sum * share
+            if sched_prin_row is not None and sched_prin is not None:
+                inputs = [sched_int_row["id"], sched_prin_row["id"]] + list(share_refs)
+                formula = "12 * ({0} + {1}) * {2}".format(
+                    sched_int_row["id"], sched_prin_row["id"], share
+                )
+            else:
+                inputs = [sched_int_row["id"]] + list(share_refs)
+                formula = "12 * {0} * {1}".format(sched_int_row["id"], share)
+            fb = _note(
+                "{0}_fallback_ds".format(prefix),
+                "fallback: debt service from scheduled interest + principal x 12",
+                inputs, policy_line="fallback",
+            )
+            return _derived(ds_id, val, inputs, formula), fb
+
+    refs = [
+        r["id"] for r in (total_row, periodic_row, sched_int_row, sched_prin_row)
+        if isinstance(r, dict)
+    ]
     return _note(ds_id, "not computed (scheduled P&I missing)", refs), None
 
 

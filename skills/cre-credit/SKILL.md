@@ -95,7 +95,7 @@ Watch prints one `verdict L<a>: <outcome> (rule line <n>)` line per loan. Market
 - `value` — `parse_printed(printed) * scale` for numeric rows, `null` otherwise; never omit it.
 - `column` — exact annex header cell for annex-row `phase1`, `phase2`, `pca`; otherwise `null`.
 
-Split loans: check summary passages, whole-loan tables, and annex rows for `whole_cutoff_balance` (headers like `Whole Loan Cut-off Date Balance`, `Total Loan Cut-off Date Balance`, `Cut-off Date Whole Loan Balance`) and `whole_original_balance` (`Whole Loan Original Balance`, `Original Whole Loan Balance`). Extract exact printed number and scale from loan's own row; never return empty `rows` when passages hold disclosed facts.
+Whole and split loans: check summary passages, whole-loan tables, and annex rows for `whole_cutoff_balance` (prefer `Whole Loan Cut-off Date Balance`, `Total Loan Cut-off Date Balance`, `Cut-off Date Whole Loan Balance`; else `Cut-off Date Loan Balance` or `Cut-off Date Balance` when no separate whole-loan column exists) and `whole_original_balance` (`Whole Loan Original Balance`, `Original Whole Loan Balance`, else `Original Balance`). Extract exact printed number and scale from loan's own row; never return empty `rows` when passages hold disclosed facts. Round 2: for every rejected row in `checked.json`, copy exact single-line substring verbatim from `passages.md` without editing spaces, pipes, or Unicode.
 
 Omit absent facts. Leave row out when loan's own section lacks fact, annex cell is `NAP` or blank, or date is non-date text such as `Various`. Never write "not disclosed" row. Never invent number, date, name or quote. Never join, edit, compute or round quote. No prospectus: `rows` empty.
 

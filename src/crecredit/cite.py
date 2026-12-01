@@ -558,7 +558,8 @@ def _check_passage_column(passage, quote, column, printed):
             quote_cells = cells
             break
         if (len(cells) >= 5
-                and prospectus.is_header_label(cells[0].strip(" :"))):
+                and (prospectus._header_id_col(text, min_cols=5) is not None
+                     or prospectus.is_header_label(cells[0].strip(" :")))):
             header_cells = cells
     if quote_cells is None:
         return False, "column not valid"

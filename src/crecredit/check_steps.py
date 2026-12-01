@@ -120,8 +120,8 @@ def _xml_rows_for_asset(
     files = sorted(abs_dir.glob("*.xml"))
     if not files:
         raise errors.StepFailed("check", "no ABS-EE xml files found")
-    # parse all once per file, get end dates
-    parsed_list = []
+    # Parse all XML files once and determine latest filing by reportingPeriodEndDate first
+    raw_docs = []
     for path in files:
         key = path.resolve()
         if parsed_files is not None and key in parsed_files:
@@ -133,21 +133,60 @@ def _xml_rows_for_asset(
             parsed = loans.parse_root(root)
             if parsed_files is not None:
                 parsed_files[key] = parsed
-        resolved_asset, _ = loans.resolve_parent_asset(parsed, asset_str)
-        if resolved_asset != asset_str:
-            asset_str = resolved_asset
-        if asset_str not in parsed:
-            available = ", ".join(sorted(parsed.keys()))
-            accession = path.stem
-            date_str = "" if as_of is None else str(as_of)
-            raise errors.UserStop(
-                "Asset '{0}' not found in latest ABS-EE filing ({1}, {2}). "
-                "Available assets: {3}.".format(
-                    asset_str, accession, date_str, available
-                )
+        sample_end = None
+        for probe_key in (asset_str,) + tuple(parsed.keys()):
+            if probe_key not in parsed:
+                continue
+            cand = parsed[probe_key].get("loan", {}).get("reportingPeriodEndDate")
+            if isinstance(cand, dict):
+                cand = cand.get("raw_text", cand)
+            if isinstance(cand, str):
+                cand = cand.strip()
+            dt = _as_date(cand)
+            if dt is not None:
+                sample_end = dt
+                break
+        raw_docs.append((path, parsed, sample_end))
+
+    # Identify latest filing by reportingPeriodEndDate (tie-break highest filename)
+    latest_doc_idx = 0
+    for idx in range(1, len(raw_docs)):
+        prev_d = raw_docs[latest_doc_idx][2]
+        cur_d = raw_docs[idx][2]
+        if cur_d is not None and (prev_d is None or cur_d > prev_d or (cur_d == prev_d and raw_docs[idx][0].name > raw_docs[latest_doc_idx][0].name)):
+            latest_doc_idx = idx
+
+    latest_path, latest_parsed, _ = raw_docs[latest_doc_idx]
+    resolved_asset, _ = loans.resolve_parent_asset(latest_parsed, asset_str)
+    if resolved_asset != asset_str:
+        asset_str = resolved_asset
+    if asset_str not in latest_parsed:
+        available = ", ".join(sorted(latest_parsed.keys()))
+        accession = latest_path.stem
+        date_str = "" if as_of is None else str(as_of)
+        raise errors.UserStop(
+            "Asset '{0}' not found in latest ABS-EE filing ({1}, {2}). "
+            "Available assets: {3}.".format(
+                asset_str, accession, date_str, available
             )
+        )
+
+    # Collect filings containing asset_str (skip older filings where asset is absent)
+    # and deduplicate by YYYYMM keeping latest end_date / highest accession filename
+    by_month = {}
+    for doc_idx, (path, parsed, _) in enumerate(raw_docs):
+        if asset_str not in parsed:
+            if doc_idx == latest_doc_idx:
+                available = ", ".join(sorted(parsed.keys()))
+                date_str = "" if as_of is None else str(as_of)
+                raise errors.UserStop(
+                    "Asset '{0}' not found in latest ABS-EE filing ({1}, {2}). "
+                    "Available assets: {3}.".format(
+                        asset_str, path.stem, date_str, available
+                    )
+                )
+            continue
         asset = parsed[asset_str]
-        decoded = _decode_coded(asset)
         end_raw = asset.get("loan", {}).get("reportingPeriodEndDate")
         if isinstance(end_raw, dict):
             end_raw = end_raw.get("raw_text", end_raw)
@@ -158,16 +197,14 @@ def _xml_rows_for_asset(
             raise errors.StepFailed(
                 "check", "reportingPeriodEndDate is not a date"
             )
-        parsed_list.append((path, asset, end_date, end_raw, decoded, parsed))
+        decoded = _decode_coded(asset)
+        mkey = _month_str(end_date)
+        existing = by_month.get(mkey)
+        if existing is None or (end_date, path.name) > (existing[2], existing[0].name):
+            by_month[mkey] = (path, asset, end_date, end_raw, decoded, parsed)
 
-    # determine latest by end_date (fallback filename)
-    latest_index = 0
-    latest_date = parsed_list[0][2]
-    for idx, item in enumerate(parsed_list[1:], start=1):
-        d = item[2]
-        if latest_date is None or (d is not None and d > latest_date):
-            latest_date = d
-            latest_index = idx
+    parsed_list = [by_month[k] for k in sorted(by_month.keys())]
+    latest_index = len(parsed_list) - 1
 
     rel_base = run_dir
     all_rows = []
@@ -208,6 +245,10 @@ def _xml_rows_for_asset(
                     continue
                 child_suffix = child_key[len(child_prefix):]
                 if not child_suffix or "-" in child_suffix:
+                    continue
+                # B-BAR C5: only genuine property-only child rows (no loan-level balance)
+                child_loan = parsed_doc[child_key].get("loan") or {}
+                if "reportPeriodEndScheduledLoanBalanceAmount" in child_loan:
                     continue
                 child_props = parsed_doc[child_key].get("properties") or []
                 for p_idx, prop in enumerate(child_props):

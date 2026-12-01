@@ -91,9 +91,11 @@ class SensitivityTests(unittest.TestCase):
         )
         self.close(self.figure(neg, PREFIX + "_noi_m10_dscr"), D("-180000") / D("700000"), "noi_m10_dscr")
         self.close(self.figure(neg, PREFIX + "_noi_m10_ltv"), D("10000000") / (D("-180000") / neg_cap), "noi_m10_ltv")
-        cap50 = self.row(neg, PREFIX + "_cap_p50_ltv")
-        self.assertEqual(cap50["kind"], "note")
-        self.assertEqual(cap50["text"], "not computed (NOI not positive)")
+        self.close(
+            self.figure(neg, PREFIX + "_cap_p50_ltv"),
+            D("10000000") / (D("-200000") / (neg_cap + D("0.005"))),
+            "cap_p50_ltv",
+        )
         zero = cre_sensitivity.sensitivity(
             PREFIX, base_rows(noi=D("0"), cap_rate=D("0")), POLICY,
         )

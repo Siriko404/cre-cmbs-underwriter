@@ -504,8 +504,82 @@ def _compute_loan(data_rows: list[dict], request: dict, pol: dict) -> list[dict]
                 break
 
     aggregate = loans.aggregate(prefix, statement_xml, codes)
+
+    # Task 79: if loanStructureCode is absent from latest filing, borrow from latest earlier fetched filing
+    split_xml = list(xml_rows)
+    structure_fallback = []
+    has_struct = any(
+        r.get("level") == "loan" and r.get("element") == "loanStructureCode"
+        for r in xml_rows
+    )
+    if not has_struct:
+        for other_month in sorted(xml_by_month, reverse=True):
+            if other_month == month:
+                continue
+            cand = xml_by_month[other_month]
+            borrowed_struct = next(
+                (
+                    r for r in cand
+                    if r.get("level") == "loan" and r.get("element") == "loanStructureCode"
+                ),
+                None,
+            )
+            if borrowed_struct is not None:
+                split_xml.append(borrowed_struct)
+                end_as_of = str(borrowed_struct.get("as_of") or other_month)
+                structure_fallback.append(rows.note(
+                    prefix + "_fallback_loan_structure_code",
+                    "fallback: loanStructureCode from the filing for period ending {0}".format(end_as_of),
+                    [borrowed_struct["id"]],
+                    policy_line="fallback",
+                ))
+                break
+
+    # Task 82: if latest filing lacks all scheduled P&I fields (or paymentFrequencyCode), borrow from earlier fetched filing
+    pi_elements = (
+        "totalScheduledPrincipalInterestDueAmount",
+        "periodicPrincipalAndInterestPaymentSecuritizationAmount",
+        "scheduledInterestAmount",
+    )
+    pi_fallback = []
+    has_pi = any(
+        r.get("level") == "loan"
+        and r.get("element") in pi_elements
+        and _decimal(r.get("value")) not in (None, 0)
+        for r in statement_xml
+    )
+    if not has_pi:
+        for other_month in sorted(xml_by_month, reverse=True):
+            if other_month == month:
+                continue
+            cand = xml_by_month[other_month]
+            borrowed_pi = [
+                r for r in cand
+                if r.get("level") == "loan"
+                and r.get("element") in (
+                    "totalScheduledPrincipalInterestDueAmount",
+                    "periodicPrincipalAndInterestPaymentSecuritizationAmount",
+                    "scheduledInterestAmount",
+                    "scheduledPrincipalAmount",
+                )
+                and _decimal(r.get("value")) is not None
+            ]
+            if any(
+                r.get("element") in pi_elements and _decimal(r.get("value")) > 0
+                for r in borrowed_pi
+            ):
+                statement_xml = list(statement_xml) + borrowed_pi
+                end_as_of = str(borrowed_pi[0].get("as_of") or other_month)
+                pi_fallback.append(rows.note(
+                    prefix + "_fallback_scheduled_pi_window",
+                    "fallback: scheduled P&I from the filing for period ending {0}".format(end_as_of),
+                    [r["id"] for r in borrowed_pi],
+                    policy_line="fallback",
+                ))
+                break
+
     split_rows = loans.split(
-        prefix, xml_rows, xml_rows + text_rows, codes, _file_date(request, xml_rows)
+        prefix, split_xml, xml_rows + text_rows, codes, _file_date(request, xml_rows)
     )
     split_row = next((row for row in split_rows if row["id"] == prefix + "_split"), None)
     whole_balance, used_original = loans.whole_share(prefix, xml_rows + text_rows)
@@ -561,7 +635,8 @@ def _compute_loan(data_rows: list[dict], request: dict, pol: dict) -> list[dict]
             [],
         ))
     result = _merge_rows([
-        aggregate, split_rows, share_fallback, window_fallback, drawn_rows,
+        aggregate, split_rows, share_fallback, window_fallback,
+        structure_fallback, pi_fallback, drawn_rows,
         annualization, status, rate_rows, measures, sensitivity, structures,
     ])
     no_prospectus = bool(request.get("_no_prospectus"))
