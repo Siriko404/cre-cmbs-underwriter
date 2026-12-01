@@ -1,4 +1,4 @@
-"""C-SPLIT2: whole_balance_usable says not computed (split status unknown) when split unknown."""
+"""C-SPLIT2: whole_balance_usable says not computed (loan structure code not filed) when split unknown."""
 
 import unittest
 from datetime import date
@@ -31,8 +31,8 @@ class UnknownSplitUsableTests(unittest.TestCase):
             "reportPeriodModificationIndicator": "false",
         }
         unknown = self._run_split(base)
-        self.assertEqual(unknown["L17_split"]["text"], "not computed (split status unknown)")
-        self.assertEqual(unknown["L17_whole_balance_usable"]["text"], "not computed (split status unknown)")
+        self.assertEqual(unknown["L17_split"]["text"], "not computed (loan structure code not filed)")
+        self.assertEqual(unknown["L17_whole_balance_usable"]["text"], "not computed (loan structure code not filed)")
         self.assertIsNone(unknown["L17_whole_balance_usable"]["usable"])
 
         whole = self._run_split({**base, "loanStructureCode": "WL"})

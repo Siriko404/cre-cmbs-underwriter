@@ -142,7 +142,7 @@ def _annualization_state(index, prefix):
         if text.startswith("annual"):
             return "annual", None
         if text.startswith("period"):
-            return "period", "not computed (unannualized sub-12-month NOI)"
+            return "period", "not computed (statement period under 6 months)"
         if text.startswith("unclear"):
             return "unclear", "not computed (annualization unclear)"
         if text.startswith("not computed"):
@@ -152,10 +152,9 @@ def _annualization_state(index, prefix):
 
 def _whole_share(index, prefix):
     split = index.get(prefix + "_split")
-    if isinstance(split, dict) and split.get("split") is None:
-        return None, [split["id"]], False
+    split_unknown = isinstance(split, dict) and split.get("split") is None
     is_split = (bool(split.get("split")) if isinstance(split, dict) else False)
-    if not is_split:
+    if not is_split and not split_unknown:
         return Decimal(1), [], False
     whole_row = None
     whole = None
@@ -191,7 +190,13 @@ def _create_balance(index, prefix, mode):
             return rows.note(row_id, "not computed (balance missing)", [])
         return rows.derived(row_id, value, [src_id], src_id)
     if split.get("split") is None:
-        return rows.note(row_id, "not computed (split status unknown)", [split["id"]])
+        for suffix in (_WHOLE_CUTOFF, "whole_original_balance"):
+            src_id = prefix + "_" + suffix
+            source = index.get(src_id)
+            value = as_decimal(source.get("value") if isinstance(source, dict) else None)
+            if isinstance(source, dict) and value is not None:
+                return rows.derived(row_id, value, [src_id], src_id)
+        return rows.note(row_id, "not computed (loan structure code not filed)", [split["id"]])
     is_split = bool(split.get("split"))
     if not is_split:
         src_id = prefix + "_" + _BALANCE
@@ -200,15 +205,18 @@ def _create_balance(index, prefix, mode):
             return rows.note(row_id, "not computed (balance missing)", [split["id"]])
         return rows.derived(row_id, value, [src_id], src_id)
     usable_row = index.get(prefix + "_whole_balance_usable")
+    refs = [r["id"] for r in (split, usable_row) if isinstance(r, dict)]
+    for suffix in (_WHOLE_CUTOFF, "whole_original_balance"):
+        src_id = prefix + "_" + suffix
+        source = index.get(src_id)
+        value = as_decimal(source.get("value") if isinstance(source, dict) else None)
+        if isinstance(source, dict) and value is not None:
+            return rows.derived(row_id, value, [src_id], src_id)
     usable = (bool(usable_row.get("usable"))
               if isinstance(usable_row, dict) else False)
-    src_id = prefix + "_" + _WHOLE_CUTOFF
-    source = index.get(src_id)
-    value = as_decimal(source.get("value") if isinstance(source, dict) else None)
-    refs = [r["id"] for r in (split, usable_row) if isinstance(r, dict)]
-    if not usable or source is None or value is None:
+    if not usable:
         return rows.note(row_id, "not computed (split, amortizing or modified)", refs)
-    return rows.derived(row_id, value, [src_id], src_id)
+    return rows.note(row_id, "not computed (split loan: whole balance from prospectus missing)", refs)
 
 
 def _ltv(index, prefix):

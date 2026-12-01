@@ -162,11 +162,11 @@ class MonthlyDscrTests(unittest.TestCase):
             self.assertEqual(calcs["L10_F1_M202609"]["note"], "raised")
             self.assertEqual(calcs["L10_F2_M202609"]["note"], "raised")
 
-            # October (latest, 6-mo period NOI & annual DS): ds_period = 500000*6/12 = 250000, DSCR = 425000/250000 = 1.7
-            self.assertClose(calcs["L10_ds_period"]["value"], D("250000"), "Oct ds_period")
-            self.assertClose(calcs["L10_dscr"]["value"], D("1.7"), "Oct DSCR")
-            self.assertEqual(calcs["L10_F1_M202610"]["note"], "not raised")
-            self.assertEqual(calcs["L10_F2_M202610"]["note"], "not raised")
+            # October (latest, 6-mo dates & annual DS=500000, ratio=1.0 -> servicer-annualized under Rule Set C): DSCR = 425000/500000 = 0.85
+            self.assertEqual(calcs["L10_noi_basis"]["note"], "annual (servicer-annualized): 2026-01-01 to 2026-06-30")
+            self.assertClose(calcs["L10_dscr"]["value"], D("0.85"), "Oct DSCR")
+            self.assertEqual(calcs["L10_F1_M202610"]["note"], "raised")
+            self.assertEqual(calcs["L10_F2_M202610"]["note"], "raised")
 
     def test_earlier_month_3mo_and_9mo_part_year_with_annual_ds(self):
         """Part-year periods (3-month and 9-month) in earlier months apply spec 5.1 line 225."""
@@ -207,13 +207,11 @@ class MonthlyDscrTests(unittest.TestCase):
             cdir = _build_3month_cache(root, "8880102", "Synthetic Trust B1-2", "11", months_spec)
             calcs = _run_loan(root, cdir, "8880102", "11")
 
-            self.assertClose(calcs["L11_ds_period_M202608"]["value"], D("125000"), "3-mo ds_period")
-            self.assertClose(calcs["L11_dscr_M202608"]["value"], D("1.7"), "3-mo DSCR")
-            self.assertEqual(calcs["L11_F2_M202608"]["note"], "not raised")
+            # Under Rule Set C (B-BAR M4), DS=500000 with 12*41666.67=500000 (ratio=1.0) is servicer-annualized
+            self.assertClose(calcs["L11_dscr_M202608"]["value"], D("212500") / D("500000"), "3-mo servicer-annualized DSCR")
+            self.assertEqual(calcs["L11_F2_M202608"]["note"], "raised")
 
-            self.assertClose(calcs["L11_ds_period_M202609"]["value"], D("375000"), "9-mo ds_period")
-            self.assertClose(calcs["L11_dscr_M202609"]["value"], D("1.5"), "9-mo DSCR")
-            # 1.50 < 2.00 * 0.80 = 1.60 -> F2 raised in Sep
+            self.assertClose(calcs["L11_dscr_M202609"]["value"], D("562500") / D("500000"), "9-mo servicer-annualized DSCR")
             self.assertEqual(calcs["L11_F2_M202609"]["note"], "raised")
 
             self.assertClose(calcs["L11_dscr"]["value"], D("1.8"), "Oct annual DSCR")
@@ -279,12 +277,9 @@ class MonthlyDscrTests(unittest.TestCase):
 
             self.assertClose(calcs["L12_dscr_M202608"]["value"], D("1.8"), "Code C DSCR")
             self.assertClose(calcs["L12_dscr_M202609"]["value"], D("1.8"), "Code F summed DSCR")
-            # Latest month (code P on 6-month period + annual DS) must remain not computed
-            self.assertEqual(calcs["L12_dscr"]["value"], "", "Code P must not compute DSCR")
-            self.assertIn("not computed", calcs["L12_dscr"]["note"].lower())
-            self.assertIn("partial", calcs["L12_dscr"]["note"].lower())
-            self.assertEqual(calcs["L12_F1_M202610"]["note"], "not reported")
-            self.assertEqual(calcs["L12_F2_M202610"]["note"], "not reported")
+            # Under Rule Set C (B-BAR C12), latest month with code P borrows the prior month's valid statement
+            self.assertIn("statement from the filing for period ending", calcs["L12_noi_basis"]["note"])
+            self.assertClose(calcs["L12_dscr"]["value"], D("1.8"), "C12 borrowed Sep DSCR")
 
 
 if __name__ == "__main__":

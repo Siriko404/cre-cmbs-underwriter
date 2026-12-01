@@ -1,4 +1,4 @@
-"""Loan-mode Markdown renderer (s.4.4)."""
+"""Loan-mode Markdown renderer (s.4.4, B-BAR C10/C11)."""
 
 from __future__ import annotations
 
@@ -7,6 +7,27 @@ from decimal import Decimal, InvalidOperation
 
 from . import abs as abs_mod
 from . import handoff
+
+_DATE_CELL = re.compile(
+    r"^(?:\d{1,2}/\d{1,2}/\d{2,4}|\d{4}-\d{2}-\d{2}|\d{2}-\d{2}-\d{4})$"
+)
+_NUMERIC_CELL = re.compile(r"^[+-]?\$?\d[\d,]*(?:\.\d+)?%?x?$")
+_ANNEX_SKIP_TOKENS = frozenset({
+    "refinance", "acquisition", "hard", "soft", "in place", "springing",
+    "fee", "leasehold", "fee/leasehold", "yes", "no", "nap", "n/a",
+    "various", "none", "fixed", "floating", "lockbox", "cash management",
+    "upfront", "full", "partial", "actual/360", "30/360", "daca",
+    "recourse", "non-recourse", "io", "amortizing",
+})
+_FLAG_LABELS = {
+    1: "F1 DSCR below floor",
+    2: "F2 DSCR drop vs underwritten",
+    3: "F3 occupancy drop vs underwritten",
+    4: "F4 near-term maturity",
+    5: "F5 payment not current",
+    6: "F6 active special servicing",
+    7: "F7 loan modified",
+}
 
 
 def _index(data_rows, calcs_rows):
@@ -34,11 +55,69 @@ def _clean(text):
     return " ".join(str(text).replace("|", "/").splitlines())
 
 
+def _is_table_row(text):
+    raw = str(text or "")
+    return raw.count("|") >= 3 or _clean(raw).count(" / ") >= 3
+
+
+def _extract_annex_fact(field: str, raw_quote: str) -> str:
+    """Extract the specific fact (sponsor name or report date) from a
+    pipe-delimited prospectus annex row so no table row is ever dumped in a cell.
+    """
+    cells = [" ".join(c.splitlines()).strip() for c in str(raw_quote).split("|")]
+    if field in ("appraisal_date", "phase1", "phase2", "pca"):
+        if field == "appraisal_date":
+            # Prefer a date cell immediately following a large dollar figure
+            for i, cell in enumerate(cells[:-1]):
+                digits = cell.replace("$", "").replace(",", "").strip()
+                try:
+                    if Decimal(digits) >= Decimal("100000") and _DATE_CELL.match(cells[i + 1]):
+                        return cells[i + 1]
+                except Exception:
+                    pass
+        for cell in cells:
+            if _DATE_CELL.match(cell):
+                return cell
+        return "see prospectus annex"
+
+    if field == "sponsor":
+        # Skip loan id, originator, property name (first 3 cells)
+        for cell in cells[3:]:
+            if not cell:
+                continue
+            low = cell.lower()
+            if low in _ANNEX_SKIP_TOKENS:
+                continue
+            if _DATE_CELL.match(cell) or _NUMERIC_CELL.match(cell):
+                continue
+            return cell
+        return "see prospectus annex"
+
+    # Generic fallback: return first non-empty non-id cell without table separators
+    for cell in cells[1:]:
+        if cell:
+            return cell
+    return "see prospectus annex"
+
+
+def _fact_text(index, row_id, field=None):
+    row = index.get(row_id)
+    if row is None:
+        return "not reported"
+    raw = (row or {}).get("quote") or (row or {}).get("note") or "not reported"
+    if _is_table_row(raw):
+        extracted = _extract_annex_fact(field or "", str(raw))
+        return handoff.cite(_clean(extracted), row_id)
+    return handoff.cite(_clean(raw), row_id)
+
+
 def _figure(index, row_id, style, currency="USD"):
     row = index.get(row_id)
     number = _number(row)
     if number is None:
         text = _clean((row or {}).get("note") or (row or {}).get("quote") or "not reported")
+        if _is_table_row(text):
+            text = _extract_annex_fact("", text)
         return handoff.cite(text, row_id) if row else text
     if style == "money":
         printed = handoff.fmt(style, number, currency)
@@ -48,11 +127,7 @@ def _figure(index, row_id, style, currency="USD"):
 
 
 def _text(index, row_id):
-    row = index.get(row_id)
-    if row is None:
-        return "not reported"
-    text = (row or {}).get("quote") or (row or {}).get("note") or "not reported"
-    return handoff.cite(_clean(text), row_id)
+    return _fact_text(index, row_id, field=None)
 
 
 def _status(index, row_id):
@@ -83,6 +158,7 @@ def _first_property(index, prefix, element):
 def _metric_table(index, prefix):
     metrics = (
         ("NOI", prefix + "_noi", "money"),
+        ("NOI basis", prefix + "_noi_basis", None),
         ("Debt service", prefix + "_ds", "money"),
         ("DSCR", prefix + "_dscr", "x"),
         ("Underwritten DSCR", prefix + "_dscr_uw", "x"),
@@ -90,6 +166,7 @@ def _metric_table(index, prefix):
         ("Underwritten occupancy", prefix + "_occupancy_uw", "pct"),
         ("Balance", prefix + "_balance", "money"),
         ("Valuation", prefix + "_valuation", "money"),
+        ("Valuation basis", prefix + "_valuation_basis", None),
         ("LTV", prefix + "_ltv", "pct"),
         ("Valuation date", prefix + "_ltv_date", None),
         ("Debt yield", prefix + "_debt_yield", "pct2"),
@@ -135,8 +212,8 @@ def _structure_table(index, prefix):
         ("DSCR at amount", lambda s: _figure(index, prefix + "_" + s + "_dscr_at_amount", "x")),
         ("Covenant", lambda s: _status(index, prefix + "_" + s + "_covenant_ok")),
     )
-    for label, render in specifications:
-        rows_out.append([label, render("S1"), render("S2")])
+    for label, render_fn in specifications:
+        rows_out.append([label, render_fn("S1"), render_fn("S2")])
     return _table(["Constraint", "S1", "S2"], rows_out)
 
 
@@ -158,11 +235,108 @@ def _policy_table(index, prefix):
     return _table(["Policy check", "Current", "Limit", "Result"], body)
 
 
+def _build_strengths_and_risks(index, prefix, raised_nums, latest_month):
+    """Build deterministic, distinct, loan-specific Strengths and Risks, each
+    citing at least one [row_id] (B-BAR C11, JUDGE-RULES Reader checks).
+    """
+    strengths = []
+    risks = []
+
+    dscr_val = _number(index.get(prefix + "_dscr"))
+    ltv_val = _number(index.get(prefix + "_ltv"))
+    dy_val = _number(index.get(prefix + "_debt_yield"))
+    occ_val = _number(index.get(prefix + "_occupancy"))
+    noi_basis_row = index.get(prefix + "_noi_basis")
+    noi_basis_txt = _clean((noi_basis_row or {}).get("note") or "")
+    val_basis_row = index.get(prefix + "_valuation_basis")
+    val_basis_txt = _clean((val_basis_row or {}).get("note") or "")
+    split_row = index.get(prefix + "_split")
+    split_txt = _clean((split_row or {}).get("note") or "").lower()
+
+    # Strengths from favorable computed facts
+    if dscr_val is not None:
+        if dscr_val >= Decimal("1.25"):
+            strengths.append("DSCR {0} meets desk minimum".format(
+                _figure(index, prefix + "_dscr", "x")
+            ))
+        elif dscr_val >= Decimal("1.00"):
+            strengths.append("Positive debt-service coverage at {0}".format(
+                _figure(index, prefix + "_dscr", "x")
+            ))
+    if ltv_val is not None and ltv_val <= Decimal("0.85"):
+        strengths.append("LTV {0} within desk limit".format(
+            _figure(index, prefix + "_ltv", "pct")
+        ))
+    if dy_val is not None and dy_val >= Decimal("0.09"):
+        strengths.append("Debt yield {0} meets desk minimum".format(
+            _figure(index, prefix + "_debt_yield", "pct2")
+        ))
+    if occ_val is not None and occ_val >= Decimal("0.85"):
+        strengths.append("Occupancy at {0}".format(
+            _figure(index, prefix + "_occupancy", "pct")
+        ))
+    if not raised_nums and prefix + "_outcome" in index:
+        strengths.append("No monitoring flags raised in latest filing [{0}_outcome]".format(prefix))
+    if not strengths:
+        if _number(index.get(prefix + "_noi_uw")) is not None:
+            strengths.append("Underwritten NOI filed at {0}".format(
+                _figure(index, prefix + "_noi_uw", "money")
+            ))
+        elif _number(index.get(prefix + "_balance")) is not None:
+            strengths.append("Scheduled loan balance tracked at {0}".format(
+                _figure(index, prefix + "_balance", "money")
+            ))
+        else:
+            strengths.append("Filing status recorded: {0}".format(
+                _status(index, prefix + "_outcome")
+            ))
+
+    # Risks from raised flags, threshold breaches, and basis caveats
+    for num in raised_nums:
+        fid = "{0}_F{1}_M{2}".format(prefix, num, latest_month)
+        risks.append("{0} [{1}]".format(_FLAG_LABELS.get(num, "F" + str(num)), fid))
+    if dscr_val is not None and dscr_val < Decimal("1.25"):
+        risks.append("DSCR {0} below desk minimum".format(
+            _figure(index, prefix + "_dscr", "x")
+        ))
+    if ltv_val is not None and ltv_val > Decimal("0.85"):
+        risks.append("LTV {0} exceeds desk limit".format(
+            _figure(index, prefix + "_ltv", "pct")
+        ))
+    if dy_val is not None and dy_val < Decimal("0.09"):
+        risks.append("Debt yield {0} below desk minimum".format(
+            _figure(index, prefix + "_debt_yield", "pct2")
+        ))
+    if noi_basis_row and not noi_basis_txt.startswith("annual:"):
+        risks.append("Income basis caveat: {0} [{1}_noi_basis]".format(noi_basis_txt, prefix))
+    if val_basis_row and not val_basis_txt.startswith("most recent:"):
+        risks.append("Valuation basis caveat: {0} [{1}_valuation_basis]".format(val_basis_txt, prefix))
+    if split_row and "split" in split_txt:
+        risks.append("Split loan structure [{0}_split]".format(prefix))
+    if not risks:
+        if _number(index.get(prefix + "_noi_m20_dscr")) is not None:
+            risks.append("NOI -20% stress reduces DSCR to {0}".format(
+                _figure(index, prefix + "_noi_m20_dscr", "x")
+            ))
+        elif prefix + "_maturityDate" in index:
+            risks.append("Refinance exposure at maturity {0}".format(
+                _text(index, prefix + "_maturityDate")
+            ))
+        else:
+            risks.append("Credit sensitivity and refinance risk under review [{0}_outcome]".format(prefix))
+
+    s_text = "; ".join(strengths)
+    r_text = "; ".join(risks)
+    if s_text == r_text:
+        r_text = "Ongoing refinance and market risk monitored [{0}_outcome]".format(prefix)
+    return s_text, r_text
+
+
 def _limits(index, request):
     items = []
     for row_id, row in index.items():
         if row.get("policy_line") == "fallback":
-            items.append("- {0}: {1}".format(row_id, _clean(row.get("note") or row.get("text") or "")))
+            items.append("- {0}: {1} [{0}]".format(row_id, _clean(row.get("note") or row.get("text") or "")))
     for item in request.get("_set_aside") or []:
         items.append("- Set aside {0}: {1}".format(item.get("id", ""), _clean(item.get("reason", ""))))
     return items or ["- None."]
@@ -200,17 +374,26 @@ def render(data_rows: list[dict], calcs_rows: list[dict], request: dict) -> str:
         except Exception:
             description = code
         type_text = handoff.cite(_clean(description or "not reported"), property_type)
-    lines.extend(_table(
-        ["Item", "Detail"],
-        [
-            ["Property", _text(index, property_name) if property_name else "not reported"],
-            ["City", _text(index, property_city) if property_city else "not reported"],
-            ["State", _text(index, property_state) if property_state else "not reported"],
-            ["Type", type_text],
-            ["Sponsor", _text(index, prefix + "_sponsor")],
-            ["Largest tenant concentration", _figure(index, prefix + "_largest_tenant_ps", "pct")],
-        ],
-    ))
+    bp_rows = [
+        ["Property", _text(index, property_name) if property_name else "not reported"],
+        ["City", _text(index, property_city) if property_city else "not reported"],
+        ["State", _text(index, property_state) if property_state else "not reported"],
+        ["Type", type_text],
+        ["Sponsor", _fact_text(index, prefix + "_sponsor", field="sponsor")],
+        ["Largest tenant concentration", _figure(index, prefix + "_largest_tenant_ps", "pct")],
+    ]
+    if request.get("drawn_asset"):
+        drawn_id = prefix + "_drawn_property"
+        if drawn_id in index:
+            bp_rows.append(["Drawn portfolio property", _text(index, drawn_id)])
+        else:
+            bp_rows.append([
+                "Drawn portfolio property",
+                "asset L{0} (reviewed under parent loan asset L{1})".format(
+                    request.get("drawn_asset"), asset
+                ),
+            ])
+    lines.extend(_table(["Item", "Detail"], bp_rows))
     lines.extend(["", "## Operating History & Basis"])
     start_id = _first_property(index, prefix, "mostRecentFinancialsStartDate")
     end_id = _first_property(index, prefix, "mostRecentFinancialsEndDate")
@@ -227,13 +410,17 @@ def render(data_rows: list[dict], calcs_rows: list[dict], request: dict) -> str:
         except Exception:
             code_description = code
         code_description += " [{0}]".format(code_id)
-    annualization = index.get(prefix + "_annualization")
-    annualization_text = _clean(
-        (annualization or {}).get("note") or (annualization or {}).get("text") or "not reported"
+    noi_basis_row = index.get(prefix + "_noi_basis")
+    noi_basis_text = _clean(
+        (noi_basis_row or {}).get("note") or (noi_basis_row or {}).get("text") or "not reported"
+    )
+    val_basis_row = index.get(prefix + "_valuation_basis")
+    val_basis_text = _clean(
+        (val_basis_row or {}).get("note") or (val_basis_row or {}).get("text") or "not reported"
     )
     lines.append(
-        "Period: {0}; servicer DSCR code: {1}; annualization basis: {2} [{3}_annualization]".format(
-            period, code_description, annualization_text, prefix
+        "Period: {0}; servicer DSCR code: {1}; NOI basis: {2} [{3}_noi_basis]; valuation basis: {4} [{3}_valuation_basis]".format(
+            period, code_description, noi_basis_text, prefix, val_basis_text
         )
     )
     history = []
@@ -259,12 +446,14 @@ def render(data_rows: list[dict], calcs_rows: list[dict], request: dict) -> str:
         size_id = _first_property(index, prefix, size_element)
         date_id = _first_property(index, prefix, date_element)
         if name_id or size_id or date_id:
-            tenant_rows.append([
-                label,
-                _text(index, name_id) if name_id else "not reported",
-                _figure(index, size_id, "count") + " sqft" if size_id else "not reported",
-                _text(index, date_id) if date_id else "not reported",
-            ])
+            parts = []
+            if name_id:
+                parts.append(_text(index, name_id))
+            if size_id:
+                parts.append(_figure(index, size_id, "count") + " sqft")
+            if date_id:
+                parts.append("expires " + _text(index, date_id))
+            tenant_rows.append([label + " tenant", "; ".join(parts)])
     io_id = prefix + "_interestOnlyIndicator"
     io_text = _text(index, io_id)
     io_term = _figure(index, prefix + "_originalInterestOnlyTermNumber", "count")
@@ -274,12 +463,11 @@ def render(data_rows: list[dict], calcs_rows: list[dict], request: dict) -> str:
         if re.fullmatch(re.escape(prefix) + r"_F[1-7]_M\d{6}", str(row_id))
     ]
     latest_month = max((str(row_id)[-6:] for row_id in flag_ids), default="")
-    raised = [
-        "F{0}".format(number) for number in range(1, 8)
+    raised_nums = [
+        number for number in range(1, 8)
         if (index.get(prefix + "_F{0}_M".format(number) + latest_month) or {}).get("note") == "raised"
     ]
-    strengths = "No raised monitoring flags in the latest filing." if not raised else "See raised monitoring flags."
-    risks = ", ".join(raised) if raised else "No raised monitoring flags in the latest filing."
+    strengths, risks = _build_strengths_and_risks(index, prefix, raised_nums, latest_month)
     lines.extend(_table(
         ["Item", "Detail"],
         tenant_rows + [
@@ -296,16 +484,16 @@ def render(data_rows: list[dict], calcs_rows: list[dict], request: dict) -> str:
     lines.extend(_structure_table(index, prefix))
     lines.extend(["", "## Third-Party Reports"])
     report_fields = (
-        ("Appraised value", prefix + "_appraised_value", "money"),
-        ("Appraisal date", prefix + "_appraisal_date", None),
-        ("Phase I report date", prefix + "_phase1", None),
-        ("Phase II report date", prefix + "_phase2", None),
-        ("PCA / engineering report date", prefix + "_pca", None),
+        ("Appraised value", prefix + "_appraised_value", "money", None),
+        ("Appraisal date", prefix + "_appraisal_date", None, "appraisal_date"),
+        ("Phase I report date", prefix + "_phase1", None, "phase1"),
+        ("Phase II report date", prefix + "_phase2", None, "phase2"),
+        ("PCA / engineering report date", prefix + "_pca", None, "pca"),
     )
     lines.extend(_table(
         ["Report", "Value"],
-        [[label, _text(index, row_id) if style is None else _figure(index, row_id, style)]
-         for label, row_id, style in report_fields],
+        [[label, _fact_text(index, row_id, field=field) if style is None else _figure(index, row_id, style)]
+         for label, row_id, style, field in report_fields],
     ))
     lines.extend(["", "## Policy Check & Verdict"])
     lines.extend(_policy_table(index, prefix))
@@ -316,6 +504,13 @@ def render(data_rows: list[dict], calcs_rows: list[dict], request: dict) -> str:
     lines.append("Verdict: {0} (rule line {1})".format(
         outcome, int(rule_number) if rule_number is not None else "not reported"
     ))
+    basis_notes = []
+    if noi_basis_text == "underwritten at securitization":
+        basis_notes.append("underwritten NOI at securitization [{0}_noi_basis]".format(prefix))
+    if val_basis_text.startswith("at securitization:"):
+        basis_notes.append("valuation at securitization [{0}_valuation_basis]".format(prefix))
+    if basis_notes:
+        lines.append("Basis note: verdict uses " + " and ".join(basis_notes) + ".")
     lines.extend(["", "## Limits & Fallbacks"])
     lines.extend(_limits(index, request))
     return "\n".join(lines) + "\n"

@@ -9,7 +9,7 @@ from crecredit import mathx, paths, policy
 
 P1_LABEL = (
     "US supervisory ceiling reference "
-    "(12 CFR 34 Subpart D App. A; unverified until R0-2)"
+    "(12 CFR Part 34, Subpart D, Appendix A; improved property 85%)"
 )
 
 

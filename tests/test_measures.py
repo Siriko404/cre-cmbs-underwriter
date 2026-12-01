@@ -80,7 +80,7 @@ class MeasuresTests(unittest.TestCase):
                     PREFIX + "_noi_vs_uw", PREFIX + "_cap_rate"):
             row = self.row(result, rid)
             self.assertEqual(row["kind"], "note")
-            self.assertEqual(row["text"], "not computed (unannualized sub-12-month NOI)")
+            self.assertEqual(row["text"], "not computed (statement period under 6 months)")
         # unclear
         r2 = [rows.derived(PREFIX + "_noi", D("1000000"), [], PREFIX + "_noi"),
               rows.derived(PREFIX + "_reportPeriodEndScheduledLoanBalanceAmount", D("10000000"), [], PREFIX + "_reportPeriodEndScheduledLoanBalanceAmount"),

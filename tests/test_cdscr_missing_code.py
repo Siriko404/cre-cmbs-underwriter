@@ -57,16 +57,17 @@ class MissingDscrCodeTests(unittest.TestCase):
             pf, pc, pfin, wdir = run_loan_cli(root, cdir, "8880006", "13")
             self.assertEqual(pfin.returncode, 0, pfin.stderr)
             calcs = read_calcs(wdir)
-            for key in ("L13_noi", "L13_ds", "L13_dscr", "L13_occupancy"):
-                self.assertEqual(calcs[key]["value"], "")
-                self.assertIn("DSCR indicator code", calcs[key]["note"])
-            self.assertEqual(calcs["L13_outcome"]["note"], "not completed (data missing)")
+            # Rule Set C (JUDGE-RULES): all properties have NOI + shared statement dates -> summed
+            self.assertEqual(calcs["L13_noi"]["value"], "1800000")
+            self.assertEqual(calcs["L13_ds"]["value"], "1000000")
+            self.assertEqual(calcs["L13_dscr"]["value"], "1.8")
+            self.assertEqual(calcs["L13_occupancy"]["value"], "")
 
             wf, wc, wfin, wwdir = run_watch_cli(root, cdir, "8880006", "13")
             self.assertEqual(wfin.returncode, 0, wfin.stderr)
             wcalcs = read_calcs(wwdir)
             for m in ("202608", "202609", "202610"):
-                self.assertEqual(wcalcs[f"L13_F1_M{m}"]["note"], "not reported")
+                self.assertEqual(wcalcs[f"L13_F1_M{m}"]["note"], "not raised")
 
 
 if __name__ == "__main__":

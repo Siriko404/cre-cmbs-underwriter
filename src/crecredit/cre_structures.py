@@ -16,7 +16,7 @@ _LIMITS = (
     ("P4", "desk_dscr_min", "min", "dscr"),
     ("P5", "desk_debt_yield_min", "min", "debt_yield"),
 )
-_PERIOD_REASON = "unannualized sub-12-month NOI"
+_PERIOD_REASON = "statement period under 6 months"
 _STRUCTURE_IDS = (
     "rate", "constant", "amount_dscr", "amount_ltv", "amount_dy",
     "amount", "binding", "dscr_at_amount", "covenant_ok",

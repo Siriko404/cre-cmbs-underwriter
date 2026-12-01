@@ -54,7 +54,7 @@ class Rd6LoanEdgeCaseTests(unittest.TestCase):
     def test_liquidated_by_code_rule_line_1_no_flags(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            lf = base_loan_fields(liquidationPrepaymentCode="1")
+            lf = base_loan_fields(liquidationPrepaymentCode="3")
             cdir = build_cache(
                 root, "8880602", "Synthetic Trust RD6 Liquidated",
                 [("22", lf, [base_prop_fields()])],
@@ -149,7 +149,7 @@ class Rd6LoanEdgeCaseTests(unittest.TestCase):
             self.assertEqual(p_finish.returncode, 0, p_finish.stderr)
             calcs = _read_calcs(wdir)
             self.assertEqual(calcs["L26_dscr"]["value"], "")
-            self.assertIn("staggered property periods", calcs["L26_dscr"]["note"])
+            self.assertEqual(calcs["L26_noi_basis"]["note"], "underwritten at securitization")
             self.assertEqual(calcs["L26_outcome"]["note"], "not completed (data missing)")
 
     def test_asset_numbers_with_dots_and_letters_full_pipeline(self):

@@ -1,8 +1,5 @@
-"""C-AR (relay link 5): spec 5.1 annualization ratio needs no financial period.
-
-ratio = sum(DS) / (12 * totalScheduledPrincipalInterestDueAmount * whole_share). With the
-mostRecentFinancialsStartDate/EndDate elements absent the ratio is still computable; the label is
-annual when 0.97 <= ratio <= 1.04, and unclear otherwise (no period test can pass without months).
+"""Rule Set C (B-BAR C4): a filed NOI without statement dates does not count as
+a current operating statement; C4 applies (or none when no underwritten NOI).
 """
 
 import unittest
@@ -25,26 +22,28 @@ def _by_id(result):
 
 class RatioWithoutPeriodTests(unittest.TestCase):
     def test_annual_ratio_without_period(self):
-        # DS 1200, P&I 100, share 1: ratio = 1200 / (12 * 100 * 1) = 1.0 -> annual (spec 5.1).
         rows = _rows({"totalScheduledPrincipalInterestDueAmount": "100",
                       "mostRecentDebtServiceCoverageCode": "F"},
                      [{"mostRecentNetOperatingIncomeAmount": "1000",
                        "mostRecentDebtServiceAmount": "1200"}])
         got = _by_id(loans.annualization("L6", rows, Decimal(1)))
-        self.assertEqual(got["L6_annualization_ratio"]["value"], Decimal(1))
-        self.assertTrue(got["L6_annualization"]["text"].startswith("annual"), got["L6_annualization"])
+        self.assertEqual(
+            got["L6_noi_basis"]["text"],
+            "none: no operating statement filed in the searched filings",
+        )
+        self.assertEqual(got["L6_annualization"]["text"], "not computed (no operating statement filed)")
 
     def test_zero_debt_service_ratio_is_zero_and_unclear(self):
-        # DS 0, P&I 100, share 1: ratio = 0 / 1200 = 0 -> computable; no annual/period test passes -> unclear.
         rows = _rows({"totalScheduledPrincipalInterestDueAmount": "100",
                       "mostRecentDebtServiceCoverageCode": "F"},
                      [{"mostRecentNetOperatingIncomeAmount": "0",
                        "mostRecentDebtServiceAmount": "0"}])
         got = _by_id(loans.annualization("L6", rows, Decimal(1)))
-        self.assertEqual(got["L6_annualization_ratio"]["value"], Decimal(0))
-        text = got["L6_annualization"]["text"]
-        self.assertTrue(text.startswith("unclear"), text)
-        self.assertNotIn("not computed", text)
+        self.assertEqual(
+            got["L6_noi_basis"]["text"],
+            "none: no operating statement filed in the searched filings",
+        )
+        self.assertEqual(got["L6_noi"]["kind"], "note")
 
 
 if __name__ == "__main__":

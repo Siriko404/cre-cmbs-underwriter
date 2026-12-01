@@ -98,6 +98,7 @@ class ZeroDenominatorTests(unittest.TestCase):
     def test_loans_zero_scheduled_pi(self):
         xml_rows = [
             {"kind": "xml", "id": "L8_totalScheduledPrincipalInterestDueAmount", "level": "loan", "element": "totalScheduledPrincipalInterestDueAmount", "value": D("0"), "raw_text": "0"},
+            {"kind": "xml", "id": "L8_P0_mostRecentNetOperatingIncomeAmount", "level": "property", "property_index": 0, "element": "mostRecentNetOperatingIncomeAmount", "value": D("800000"), "raw_text": "800000"},
             {"kind": "xml", "id": "L8_P0_mostRecentDebtServiceAmount", "level": "property", "property_index": 0, "element": "mostRecentDebtServiceAmount", "value": D("500000"), "raw_text": "500000"},
             {"kind": "xml", "id": "L8_P0_mostRecentFinancialsStartDate", "level": "property", "property_index": 0, "element": "mostRecentFinancialsStartDate", "value": None, "raw_text": "2025-07-01"},
             {"kind": "xml", "id": "L8_P0_mostRecentFinancialsEndDate", "level": "property", "property_index": 0, "element": "mostRecentFinancialsEndDate", "value": None, "raw_text": "2026-06-30"},

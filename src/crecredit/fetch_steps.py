@@ -568,6 +568,69 @@ def _no_filings(name, cik, as_of):
     )
 
 
+def _update_request_parent(effective_asset, drawn_asset, drawn_property):
+    req_path = paths.run_dir() / "request.json"
+    if not req_path.is_file():
+        return
+    try:
+        req = json.loads(req_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError, json.JSONDecodeError):
+        return
+    req["asset"] = effective_asset
+    req["drawn_asset"] = drawn_asset
+    if drawn_property:
+        req["drawn_property"] = drawn_property
+    _write_json("run/request.json", req)
+
+
+def _walk_statement_window(
+    manifest, selected, effective_asset, cik, client, cache, entry,
+    submissions, offline, as_of,
+):
+    """B-BAR C12: if the latest filing lacks a valid operating statement and
+    the loan is not in an end state, walk back up to 12 monthly ABS-EE filings
+    stopping as soon as a valid statement is found.
+    """
+    abs_dir = paths.run_dir() / "sources" / "abs"
+    fetched_accessions = [f["accession"] for f in selected]
+    for idx, acc in enumerate(fetched_accessions):
+        xml_path = abs_dir / "{0}.xml".format(acc)
+        if not xml_path.is_file():
+            continue
+        parsed = loans.parse(xml_path)
+        obj = parsed.get(effective_asset)
+        if obj is None:
+            continue
+        if idx == 0 and loans.is_end_state(obj):
+            return
+        if loans.has_valid_statement(obj):
+            return
+
+    if offline:
+        window, _ = _offline_filings(entry, as_of, 12)
+    else:
+        def load_shard(shard_name):
+            shard = _shard_url(shard_name)
+            return _as_json(client.get(shard), shard)
+        window, _ = abs_mod.loan_filings(
+            submissions, _as_of_date(as_of), 12, load_shard=load_shard,
+        )
+
+    seen = set(fetched_accessions)
+    for extra in window:
+        acc = extra["accession"]
+        if acc in seen:
+            continue
+        seen.add(acc)
+        extra_path = _fetch_abs(manifest, [extra], cik, client, cache, entry)
+        if extra_path is None or not extra_path.is_file():
+            continue
+        parsed = loans.parse(extra_path)
+        obj = parsed.get(effective_asset)
+        if obj is not None and loans.has_valid_statement(obj):
+            return
+
+
 def loan_mode(args, manifest, client, cache, offline, as_of, resolved):
     name, cik = resolved
     entry = _cache_entry(cache, cik) if offline else None
@@ -587,17 +650,32 @@ def loan_mode(args, manifest, client, cache, offline, as_of, resolved):
     filing = selected[0]
     _check_assets(latest, [args.asset], filing["accession"], filing["filing_date"])
 
+    # B-BAR C5: resolve portfolio child row 'P-k' through parent 'P'
+    parsed_latest = loans.parse(latest)
+    effective_asset, drawn_property = loans.resolve_parent_asset(parsed_latest, args.asset)
+    if effective_asset != args.asset:
+        _update_request_parent(effective_asset, args.asset, drawn_property)
+
+    # B-BAR C12: walk back up to 12 filings if latest lacks a valid statement
+    _walk_statement_window(
+        manifest, selected, effective_asset, cik, client, cache, entry,
+        submissions, offline, as_of,
+    )
+
     if offline:
         source = entry.get("prospectus")
         if source:
             text = _write_prospectus(
-                manifest, _cached_bytes(cache, source), args.asset, "cache:" + source,
+                manifest, _cached_bytes(cache, source), effective_asset, "cache:" + source,
                 entry.get("prospectus_filing_date"),
             )
         else:
             manifest["fallbacks"].append(FALLBACK_NO_PROSPECTUS)
             text = "no prospectus found\n"
-        _copy_cached_rows(manifest, cache, entry, [args.asset])
+        copy_list = [effective_asset]
+        if effective_asset != args.asset and effective_asset not in (entry.get("rows") or {}):
+            copy_list.append(args.asset)
+        _copy_cached_rows(manifest, cache, entry, copy_list)
     else:
         chosen = _select_424b2(
             client, cik, name, submissions, _as_of_date(as_of),
@@ -614,7 +692,7 @@ def loan_mode(args, manifest, client, cache, offline, as_of, resolved):
             document = _primary_document(index)
             url = _doc_url(owner, accession, document)
             text = _write_prospectus(
-                manifest, _as_bytes(client.get(url)), args.asset, url, filed
+                manifest, _as_bytes(client.get(url)), effective_asset, url, filed
             )
     _write_text("run/passages.md", text)
 

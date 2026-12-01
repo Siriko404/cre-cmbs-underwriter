@@ -389,7 +389,9 @@ def _no_prospectus_rows(prefix: str, result: list[dict], split: bool) -> list[di
                 )
             )
         )
-        if dependent_note:
+        if dependent_note and not (
+            row_id.endswith("_noi_basis") or row_id.endswith("_valuation_basis")
+        ):
             row["text"] = reason
     missing = []
     for field in _PROSPECTUS_FIELDS:
@@ -415,20 +417,87 @@ def rate_row(prefix: str, xml_rows: list[dict]) -> list[dict]:
     )]
 
 
+_STATEMENT_ELEMENTS = frozenset({
+    "mostRecentNetOperatingIncomeAmount",
+    "mostRecentDebtServiceAmount",
+    "mostRecentFinancialsStartDate",
+    "mostRecentFinancialsEndDate",
+    "mostRecentDebtServiceCoverageCode",
+    # occupancy is not a statement field (JUDGE-RULES line 22): it stays from the latest filing
+    "mostRecentRevenueAmount",
+    "operatingExpensesAmount",
+    "mostRecentOperatingExpensesAmount",
+})
+
+
+def _rows_have_statement(xml_rows: list[dict], codes: dict) -> bool:
+    _, properties = loans._index(xml_rows)
+    indices = sorted(properties.keys())
+    first, last, months, used, _ = loans._statement_period(properties, indices, codes)
+    return first is not None and last is not None and months is not None and bool(used)
+
+
+def _merge_older_statement(
+    latest_xml: list[dict], older_xml: list[dict]
+) -> list[dict]:
+    """Keep loan-level and valuation/UW rows from latest_xml; take statement
+    property rows from older_xml (preserving their real data.csv IDs).
+    """
+    kept = [
+        r for r in latest_xml
+        if not (r.get("level") == "property" and r.get("element") in _STATEMENT_ELEMENTS)
+    ]
+    borrowed = [
+        r for r in older_xml
+        if r.get("level") == "property" and r.get("element") in _STATEMENT_ELEMENTS
+    ]
+    return kept + borrowed
+
+
 def _compute_loan(data_rows: list[dict], request: dict, pol: dict) -> list[dict]:
     prefix = _prefix(request)
     xml_rows = _latest_xml(data_rows, prefix)
     text_rows = [row for row in data_rows if row.get("kind") == "text"]
     codes = abs_mod._load_codes()
-    aggregate = loans.aggregate(prefix, xml_rows, codes)
+
+    # B-BAR C12: if latest filing lacks a valid statement, search older fetched filings
+    month = _month(request, xml_rows)
+    xml_by_month = _xml_by_month(data_rows, prefix)
+    statement_xml = xml_rows
+    statement_filing_end_date = None
+    window_fallback = []
+    if not _rows_have_statement(xml_rows, codes):
+        for other_month in sorted(xml_by_month, reverse=True):
+            if other_month == month:
+                continue
+            cand = xml_by_month[other_month]
+            if _rows_have_statement(cand, codes):
+                statement_xml = _merge_older_statement(xml_rows, cand)
+                end_as_of = next(
+                    (str(r.get("as_of")) for r in cand if r.get("as_of")), None
+                )
+                statement_filing_end_date = end_as_of
+                window_fallback.append(rows.note(
+                    prefix + "_fallback_statement_window",
+                    "fallback: statement from the filing for period ending {0}".format(
+                        end_as_of or other_month
+                    ),
+                    [],
+                    policy_line="fallback",
+                ))
+                break
+
+    aggregate = loans.aggregate(prefix, statement_xml, codes)
     split_rows = loans.split(
         prefix, xml_rows, xml_rows + text_rows, codes, _file_date(request, xml_rows)
     )
     split_row = next((row for row in split_rows if row["id"] == prefix + "_split"), None)
     whole_balance, used_original = loans.whole_share(prefix, xml_rows + text_rows)
-    if split_row is not None and split_row.get("split") is None:
-        share = None
-    elif split_row and split_row.get("split"):
+    is_split_or_unknown = (
+        split_row is not None
+        and (split_row.get("split") is True or split_row.get("split") is None)
+    )
+    if is_split_or_unknown:
         trust_id = prefix + "_reportPeriodEndScheduledLoanBalanceAmount"
         trust_row = next((row for row in xml_rows if row.get("id") == trust_id), None)
         trust_balance = _decimal(trust_row.get("value")) if trust_row else None
@@ -448,30 +517,41 @@ def _compute_loan(data_rows: list[dict], request: dict, pol: dict) -> list[dict]
             policy_line="fallback",
         ))
     annualization = loans.annualization(
-        prefix, xml_rows + aggregate + split_rows + text_rows, share
+        prefix,
+        statement_xml + aggregate + split_rows + text_rows,
+        share,
+        codes=codes,
+        statement_filing_end_date=statement_filing_end_date,
     )
     status = loans.status(prefix, xml_rows, codes)
     rate_rows = rate_row(prefix, xml_rows)
     base = data_rows
-    measures = cre_measures.measures(prefix, base + aggregate + split_rows + annualization + status, pol, "loan")
-    sensitivity = cre_sensitivity.sensitivity(
-        prefix, base + aggregate + split_rows + annualization + status + rate_rows + measures, pol
-    )
-    structures = cre_structures.structures(
-        prefix,
-        base + aggregate + split_rows + annualization + status + rate_rows + measures + sensitivity,
-        pol,
-        "loan",
-    )
+    pre_measures = _merge_rows([
+        base, aggregate, split_rows, annualization, status,
+    ])
+    measures = cre_measures.measures(prefix, pre_measures, pol, "loan")
+    pre_sens = _merge_rows([pre_measures, rate_rows, measures])
+    sensitivity = cre_sensitivity.sensitivity(prefix, pre_sens, pol)
+    pre_struct = _merge_rows([pre_sens, sensitivity])
+    structures = cre_structures.structures(prefix, pre_struct, pol, "loan")
+    drawn_rows = []
+    if request.get("drawn_asset"):
+        drawn_prop = str(request.get("drawn_property") or "portfolio collateral property")
+        drawn_rows.append(rows.note(
+            prefix + "_drawn_property",
+            "{0} (asset L{1}; reviewed under parent loan asset L{2})".format(
+                drawn_prop, request.get("drawn_asset"), prefix[1:]
+            ),
+            [],
+        ))
     result = _merge_rows([
-        aggregate, split_rows, share_fallback, annualization, status, rate_rows,
-        measures, sensitivity, structures,
+        aggregate, split_rows, share_fallback, window_fallback, drawn_rows,
+        annualization, status, rate_rows, measures, sensitivity, structures,
     ])
     no_prospectus = bool(request.get("_no_prospectus"))
     if no_prospectus:
         result = _no_prospectus_rows(prefix, result, bool(split_row and split_row.get("split")))
-    month = _month(request, xml_rows)
-    xml_by_month = _xml_by_month(data_rows, prefix)
+
     rows_by_month = {}
     earlier_calcs = []
     for other_month in sorted(xml_by_month):

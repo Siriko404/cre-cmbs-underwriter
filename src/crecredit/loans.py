@@ -15,6 +15,7 @@ from pathlib import Path
 from . import errors, paths, rows
 
 _FIELDS = None
+_CURTAILMENT_CODES = frozenset({"1", "10", "11"})
 
 
 def _fields_path():
@@ -78,6 +79,32 @@ def parse(path):
     """Return asset number -> {loan, properties}."""
     root = ET.parse(str(path)).getroot()
     return parse_root(root)
+
+
+def resolve_parent_asset(parsed, asset_str):
+    """Resolve a portfolio child asset 'P-k' to its parent 'P' when 'P' is in
+    the same filing and holds the loan-level balance (B-BAR C5).
+    Returns (effective_asset, drawn_property_name).
+    """
+    key = str(asset_str)
+    if key not in parsed or "-" not in key:
+        return key, None
+    parent = key.rsplit("-", 1)[0]
+    if not parent or parent == key or parent not in parsed:
+        return key, None
+    child_block = parsed[key]
+    parent_block = parsed[parent]
+    child_has_bal = "reportPeriodEndScheduledLoanBalanceAmount" in child_block.get("loan", {})
+    parent_has_bal = "reportPeriodEndScheduledLoanBalanceAmount" in parent_block.get("loan", {})
+    if not child_has_bal and parent_has_bal:
+        props = child_block.get("properties") or []
+        prop_name = (
+            props[0].get("propertyName")
+            if props and isinstance(props[0], dict)
+            else None
+        )
+        return parent, prop_name
+    return key, None
 
 
 def parse_date(raw):
@@ -144,7 +171,7 @@ def rows_for(run_dir, file, asset_number, asset, month=None):
     if month is not None:
         suffix = "_M" + _month_suffix(month)
     asset_number = str(asset_number)
-    rows = []
+    rows_out = []
     for element in loan_fields:
         raw = asset["loan"].get(element)
         if raw is None:
@@ -152,7 +179,7 @@ def rows_for(run_dir, file, asset_number, asset, month=None):
         raw_text = str(raw).strip()
         if raw_text == "":
             continue
-        rows.append({
+        rows_out.append({
             "id": "L{0}_{1}{2}".format(asset_number, element, suffix),
             "kind": "xml", "file": file, "asset_number": asset_number,
             "level": "loan", "element": element, "raw_text": raw_text,
@@ -166,31 +193,36 @@ def rows_for(run_dir, file, asset_number, asset, month=None):
             raw_text = str(raw).strip()
             if raw_text == "":
                 continue
-            rows.append({
+            rows_out.append({
                 "id": "L{0}_P{1}_{2}{3}".format(asset_number, index, element, suffix),
                 "kind": "xml", "file": file, "asset_number": asset_number,
                 "level": "property", "property_index": index,
                 "element": element, "raw_text": raw_text,
                 "value": _decimal(raw_text), "scale": 1,
             })
-    return rows
+    return rows_out
 
 
 _NOI = "mostRecentNetOperatingIncomeAmount"
 _DS = "mostRecentDebtServiceAmount"
 _VALUATION = "mostRecentValuationAmount"
+_VALUATION_DATE = "mostRecentValuationDate"
 _VALUATION_UW = "valuationSecuritizationAmount"
+_VALUATION_UW_DATE = "valuationSecuritizationDate"
 _NOI_UW = "netOperatingIncomeSecuritizationAmount"
 _OCCUPANCY = "mostRecentPhysicalOccupancyPercentage"
 _DSCR_CODE = "mostRecentDebtServiceCoverageCode"
 _START = "mostRecentFinancialsStartDate"
 _END = "mostRecentFinancialsEndDate"
+_PAY_FREQ = "paymentFrequencyCode"
+_TOTAL_PI = "totalScheduledPrincipalInterestDueAmount"
+_PERIODIC_PI = "periodicPrincipalAndInterestPaymentSecuritizationAmount"
 
 
-def _index(rows):
+def _index(rows_input):
     loan = {}
     properties = {}
-    for row in rows:
+    for row in rows_input:
         if row.get("kind") != "xml":
             continue
         level = row.get("level")
@@ -252,6 +284,93 @@ def _property_indices(properties):
     return []
 
 
+def _months_between(first, last):
+    if first is None or last is None:
+        return None
+    m = (last.year * 12 + last.month) - (first.year * 12 + first.month) + 1
+    return m if m >= 1 else None
+
+
+def is_end_state(asset, codes=None):
+    """Return True if parsed asset dict is liquidated (excluding curtailments)
+    or fully defeased.
+    """
+    loan = asset.get("loan", {}) if isinstance(asset, dict) else {}
+    bal = _decimal(loan.get("reportPeriodEndScheduledLoanBalanceAmount"))
+    if bal is not None and bal == 0:
+        return True
+    liq_code = str(loan.get("liquidationPrepaymentCode") or "").strip()
+    if liq_code and liq_code not in _CURTAILMENT_CODES:
+        return True
+    for prop in asset.get("properties", []) or []:
+        raw = str(prop.get("DefeasedStatusCode") or "").strip()
+        if not raw:
+            continue
+        try:
+            desc = _decode("DefeasedStatusCode", raw, codes).strip().lower()
+        except Exception:
+            continue
+        if "full" in desc and "defeasance" in desc:
+            return True
+    return False
+
+
+def has_valid_statement(asset, codes=None):
+    """Return True if parsed asset dict holds a usable current operating
+    statement (B-BAR C4/C12, JUDGE-RULES).
+    """
+    props = asset.get("properties") or [] if isinstance(asset, dict) else []
+    if not props:
+        return False
+    code_raw = None
+    for prop in props:
+        raw = str(prop.get(_DSCR_CODE) or "").strip()
+        if raw:
+            code_raw = raw
+            break
+    consolidated = False
+    if code_raw is not None:
+        try:
+            desc = _decode(_DSCR_CODE, code_raw, codes).lower()
+            consolidated = "consolidated" in desc
+        except Exception:
+            consolidated = False
+
+    if consolidated or len(props) == 1:
+        for prop in props:
+            noi = _decimal(prop.get(_NOI))
+            first = parse_date(prop.get(_START))
+            last = parse_date(prop.get(_END))
+            if noi is not None and _months_between(first, last) is not None:
+                return True
+        return False
+
+    periods = set()
+    for prop in props:
+        noi = _decimal(prop.get(_NOI))
+        first = parse_date(prop.get(_START))
+        last = parse_date(prop.get(_END))
+        if noi is None or _months_between(first, last) is None:
+            return False
+        periods.add((first, last))
+    return len(periods) == 1
+
+
+def _filled_with_dates(properties, indices):
+    """Return indices that have numeric NOI and valid start/end dates."""
+    out = []
+    for index in indices:
+        rows_map = properties.get(index, {})
+        noi = _row_decimal(rows_map.get(_NOI))
+        start_row = rows_map.get(_START)
+        end_row = rows_map.get(_END)
+        first = parse_date(start_row.get("raw_text")) if start_row else None
+        last = parse_date(end_row.get("raw_text")) if end_row else None
+        if noi is not None and _months_between(first, last) is not None:
+            out.append((index, first, last))
+    return out
+
+
 def _filled(properties, indices):
     filled = []
     for index in indices:
@@ -270,7 +389,11 @@ def _periods(properties, indices):
         end = rows_map.get(_END)
         if start is None or end is None:
             continue
-        periods.append((start.get("raw_text"), end.get("raw_text")))
+        first = parse_date(start.get("raw_text"))
+        last = parse_date(end.get("raw_text"))
+        if first is None or last is None:
+            continue
+        periods.append((first, last))
     return periods
 
 
@@ -295,21 +418,33 @@ def _single(properties, index, prefix):
     result.append(_derived(
         "{0}_noi".format(prefix), noi, [noi_row["id"]], noi_row["id"],
     ))
-    result.append(_derived(
-        "{0}_ds".format(prefix), ds, [ds_row["id"]], ds_row["id"],
-    ))
-    if ds == 0:
+    if ds is None:
+        result.append(_note(
+            "{0}_ds".format(prefix),
+            "not computed (debt service missing)",
+            [noi_row["id"]],
+        ))
         result.append(_note(
             "{0}_dscr".format(prefix),
             "not computed (debt service is zero or missing)",
-            [noi_row["id"], ds_row["id"]],
+            [noi_row["id"]],
         ))
     else:
         result.append(_derived(
-            "{0}_dscr".format(prefix), noi / ds,
-            [noi_row["id"], ds_row["id"]],
-            "{0} / {1}".format(noi_row["id"], ds_row["id"]),
+            "{0}_ds".format(prefix), ds, [ds_row["id"]], ds_row["id"],
         ))
+        if ds == 0:
+            result.append(_note(
+                "{0}_dscr".format(prefix),
+                "not computed (debt service is zero or missing)",
+                [noi_row["id"], ds_row["id"]],
+            ))
+        else:
+            result.append(_derived(
+                "{0}_dscr".format(prefix), noi / ds,
+                [noi_row["id"], ds_row["id"]],
+                "{0} / {1}".format(noi_row["id"], ds_row["id"]),
+            ))
     occupancy = _row_decimal(occupancy_row)
     if occupancy is None:
         refs = [] if occupancy_row is None else [occupancy_row["id"]]
@@ -327,31 +462,43 @@ def _single(properties, index, prefix):
 
 def _summed(properties, indices, prefix):
     noi_rows = [properties[index][_NOI] for index in indices]
-    ds_rows = [properties[index][_DS] for index in indices]
     noi_ids = [row["id"] for row in noi_rows]
-    ds_ids = [row["id"] for row in ds_rows]
     noi = sum((_row_decimal(row) for row in noi_rows), Decimal(0))
-    ds = sum((_row_decimal(row) for row in ds_rows), Decimal(0))
+    ds_rows = [properties[index].get(_DS) for index in indices]
+    all_ds = all(row is not None and _row_decimal(row) is not None for row in ds_rows)
     result = [
         _derived(
             "{0}_noi".format(prefix), noi, noi_ids, _sum_formula(noi_ids),
         ),
-        _derived(
-            "{0}_ds".format(prefix), ds, ds_ids, _sum_formula(ds_ids),
-        ),
     ]
-    if ds == 0:
+    if not all_ds:
+        ds_refs = [row["id"] for row in ds_rows if row is not None]
+        result.append(_note(
+            "{0}_ds".format(prefix),
+            "not computed (debt service missing)", ds_refs,
+        ))
         result.append(_note(
             "{0}_dscr".format(prefix),
-            "not computed (debt service is zero or missing)", noi_ids + ds_ids,
+            "not computed (debt service is zero or missing)", noi_ids + ds_refs,
         ))
     else:
+        ds_ids = [row["id"] for row in ds_rows]
+        ds = sum((_row_decimal(row) for row in ds_rows), Decimal(0))
         result.append(_derived(
-            "{0}_dscr".format(prefix), noi / ds, noi_ids + ds_ids,
-            "({0}) / ({1})".format(
-                _sum_formula(noi_ids), _sum_formula(ds_ids)
-            ),
+            "{0}_ds".format(prefix), ds, ds_ids, _sum_formula(ds_ids),
         ))
+        if ds == 0:
+            result.append(_note(
+                "{0}_dscr".format(prefix),
+                "not computed (debt service is zero or missing)", noi_ids + ds_ids,
+            ))
+        else:
+            result.append(_derived(
+                "{0}_dscr".format(prefix), noi / ds, noi_ids + ds_ids,
+                "({0}) / ({1})".format(
+                    _sum_formula(noi_ids), _sum_formula(ds_ids)
+                ),
+            ))
     occupancy_rows = [
         properties[index].get(_OCCUPANCY) for index in indices
     ]
@@ -383,27 +530,82 @@ def _sum_property_element(prefix, element, indices, properties, reason):
     return _derived(row_id, total, ids, _sum_formula(ids))
 
 
-def aggregate(prefix, rows, codes=None):
-    indices_list = None
-    loan, properties = _index(rows)
+def _format_valuation_dates(indices, properties, date_element):
+    dates = []
+    refs = []
+    for index in indices:
+        row = properties.get(index, {}).get(date_element)
+        if row is None:
+            continue
+        parsed = parse_date(row.get("raw_text"))
+        if parsed is None:
+            continue
+        iso = parsed.isoformat()
+        if iso not in dates:
+            dates.append(iso)
+        refs.append(row["id"])
+    if not dates:
+        return "date not filed", refs
+    if len(dates) == 1:
+        return dates[0], refs
+    return "mixed dates " + ", ".join(sorted(dates)), refs
+
+
+def aggregate(prefix, rows_input, codes=None):
+    loan, properties = _index(rows_input)
     indices = sorted(properties.keys())
-    if not indices:
-        # maybe no property rows; try range 0
-        indices = []
-    result = [
-        _sum_property_element(
-            prefix, _VALUATION, indices, properties,
-            ("valuation", "property value missing"),
-        ),
-        _sum_property_element(
-            prefix, _VALUATION_UW, indices, properties,
-            ("valuation_uw", "property value missing"),
-        ),
-        _sum_property_element(
-            prefix, _NOI_UW, indices, properties,
-            ("noi_uw", "property NOI missing"),
-        ),
-    ]
+
+    val_mr = _sum_property_element(
+        prefix, _VALUATION, indices, properties,
+        ("valuation", "property value missing"),
+    )
+    val_uw = _sum_property_element(
+        prefix, _VALUATION_UW, indices, properties,
+        ("valuation_uw", "property value missing"),
+    )
+    noi_uw = _sum_property_element(
+        prefix, _NOI_UW, indices, properties,
+        ("noi_uw", "property NOI missing"),
+    )
+
+    extra_rows = []
+    if val_mr.get("kind") == "derived":
+        valuation_row = val_mr
+        date_text, date_refs = _format_valuation_dates(indices, properties, _VALUATION_DATE)
+        val_basis = _note(
+            "{0}_valuation_basis".format(prefix),
+            "most recent: {0}".format(date_text),
+            list(val_mr.get("inputs") or []) + date_refs,
+        )
+    elif val_uw.get("kind") == "derived":
+        # B-BAR C3: fallback to valuationSecuritizationAmount
+        valuation_row = _derived(
+            "{0}_valuation".format(prefix),
+            val_uw["value"],
+            list(val_uw["inputs"]),
+            val_uw["formula"],
+        )
+        date_text, date_refs = _format_valuation_dates(indices, properties, _VALUATION_UW_DATE)
+        val_basis = _note(
+            "{0}_valuation_basis".format(prefix),
+            "at securitization: {0}".format(date_text),
+            list(val_uw.get("inputs") or []) + date_refs,
+        )
+        extra_rows.append(_note(
+            "{0}_fallback_valuation".format(prefix),
+            "fallback: valuation uses valuationSecuritizationAmount",
+            list(val_uw.get("inputs") or []),
+            policy_line="fallback",
+        ))
+    else:
+        valuation_row = val_mr
+        val_basis = _note(
+            "{0}_valuation_basis".format(prefix),
+            "none: no valuation filed",
+            list(val_mr.get("refs") or []),
+        )
+
+    result = [valuation_row, val_basis, val_uw, noi_uw] + extra_rows
 
     code_row = None
     for index in indices:
@@ -411,10 +613,18 @@ def aggregate(prefix, rows, codes=None):
         if code_row is not None and code_row.get("raw_text"):
             break
         code_row = None
-    filled = _filled(properties, indices)
+
+    filled_dated = _filled_with_dates(properties, indices)
     if code_row is None:
-        if len(indices) == 1 and len(filled) == 1:
-            result.extend(_single(properties, filled[0], prefix))
+        if len(indices) == 1 and len(filled_dated) == 1:
+            result.extend(_single(properties, filled_dated[0][0], prefix))
+            return result
+        if len(indices) > 1 and len(filled_dated) == len(indices):
+            periods = {(f, l) for _, f, l in filled_dated}
+            if len(periods) == 1:
+                result.extend(_summed(properties, indices, prefix))
+                return result
+            result.extend(_missing_financials(prefix, "staggered property periods"))
             return result
         result.extend(_missing_financials(prefix, "no DSCR indicator code"))
         return result
@@ -424,29 +634,29 @@ def aggregate(prefix, rows, codes=None):
 
     # Consolidated handling (code checked before single-filled)
     if "consolidated" in description.lower() or (
-        len(indices) == 1 and len(filled) == 1
+        len(indices) == 1 and len(filled_dated) == 1
     ):
-        if filled:
-            result.extend(_single(properties, filled[0], prefix))
+        if filled_dated:
+            result.extend(_single(properties, filled_dated[0][0], prefix))
             return result
         reason = "property NOI missing" if any(
             _row_decimal(properties.get(i, {}).get(_NOI)) is None for i in indices
-        ) else "consolidated financials missing"
+        ) else "statement dates missing"
         result.extend(_missing_financials(prefix, reason))
         return result
 
     if "full" in description.lower():
-        if not filled or len(filled) != len(indices):
+        if len(filled_dated) != len(indices) or not filled_dated:
             if any(
                 _row_decimal(properties.get(i, {}).get(_NOI)) is None for i in indices
             ):
                 reason = "property NOI missing"
             else:
-                reason = "property financials missing"
+                reason = "statement dates missing"
             result.extend(_missing_financials(prefix, reason))
             return result
-        periods = _periods(properties, indices)
-        if len(periods) != len(indices) or len(set(periods)) != 1:
+        periods = {(f, l) for _, f, l in filled_dated}
+        if len(periods) != 1:
             for row_id in ("noi", "ds", "dscr", "occupancy"):
                 result.append(_note(
                     "{0}_{1}".format(prefix, row_id),
@@ -462,6 +672,51 @@ def aggregate(prefix, rows, codes=None):
             "{0}_{1}".format(prefix, row_id), reason, [code_row["id"]],
         ))
     return result
+
+
+def _statement_period(properties, indices, codes=None):
+    """Return (start_date, end_date, months, prop_indices_used, staggered) for
+    the current operating statement, or (None, None, None, [], staggered).
+    """
+    if not indices:
+        return None, None, None, [], False
+    code_row = None
+    for index in indices:
+        code_row = properties.get(index, {}).get(_DSCR_CODE)
+        if code_row is not None and code_row.get("raw_text"):
+            break
+        code_row = None
+    consolidated = False
+    desc = ""
+    if code_row is not None:
+        try:
+            desc = _decode(_DSCR_CODE, code_row.get("raw_text"), codes).lower()
+            consolidated = "consolidated" in desc
+        except Exception:
+            consolidated = False
+
+    filled_dated = _filled_with_dates(properties, indices)
+    if consolidated or len(indices) == 1:
+        if filled_dated:
+            idx, first, last = filled_dated[0]
+            return first, last, _months_between(first, last), [idx], False
+        return None, None, None, [], False
+
+    if code_row is not None and "full" not in desc:
+        return None, None, None, [], False
+
+    if len(filled_dated) == len(indices):
+        periods = {(f, l) for _, f, l in filled_dated}
+        if len(periods) == 1:
+            _, first, last = filled_dated[0]
+            return first, last, _months_between(first, last), list(indices), False
+        return None, None, None, [], True
+
+    # Check if staggered dates exist even if some properties missing
+    periods = _periods(properties, indices)
+    if len(set(periods)) > 1:
+        return None, None, None, [], True
+    return None, None, None, [], False
 
 
 def _annualization_months(properties, indices):
@@ -510,12 +765,12 @@ def _fallback_noi_uw(properties, indices):
     return total
 
 
-def whole_share(prefix, rows):
+def whole_share(prefix, rows_input):
     """Select the prospectus whole balance, falling back to the original only
     when no cut-off balance row exists. Returns ``(value, used_fallback)``.
     """
     by_id = {
-        row.get("id"): row for row in rows
+        row.get("id"): row for row in rows_input
         if isinstance(row, dict) and row.get("id")
     }
     cutoff = by_id.get("{0}_whole_cutoff_balance".format(prefix))
@@ -535,147 +790,313 @@ def _figure(by_id, row_id, fallback):
     return fallback
 
 
-def annualization(prefix, rows, whole_share):
-    loan, properties = _index(rows)
+def _is_monthly_payment(loan, codes=None):
+    """Return True iff paymentFrequencyCode is monthly ('1')."""
+    freq_row = loan.get(_PAY_FREQ)
+    if freq_row is None:
+        return False
+    raw = str(freq_row.get("raw_text") or "").strip()
+    if raw == "1":
+        return True
+    if raw:
+        try:
+            desc = _decode(_PAY_FREQ, raw, codes)
+            return desc.strip().lower() == "monthly"
+        except Exception:
+            return False
+    return False
+
+
+def _c6_annual_ds(prefix, loan, share, share_refs, codes=None):
+    """B-BAR C6 debt service fallback (monthly payment frequency only).
+    Returns (ds_row, fallback_row_or_None).
+    """
+    ds_id = "{0}_ds".format(prefix)
+    if not _is_monthly_payment(loan, codes):
+        refs = [loan[_PAY_FREQ]["id"]] if _PAY_FREQ in loan else []
+        return _note(ds_id, "not computed (payment frequency not monthly)", refs), None
+    if share is None:
+        return _note(ds_id, "not computed (whole share missing)", share_refs), None
+    if share <= 0:
+        return _note(ds_id, "not computed (whole share is zero)", share_refs), None
+
+    total_row = loan.get(_TOTAL_PI)
+    total = _row_decimal(total_row)
+    if total is not None and total > 0:
+        val = Decimal(12) * total * share
+        inputs = [total_row["id"]] + list(share_refs)
+        formula = "12 * {0} * {1}".format(total_row["id"], share)
+        fb = _note(
+            "{0}_fallback_ds".format(prefix),
+            "fallback: debt service from scheduled P&I x 12",
+            inputs, policy_line="fallback",
+        )
+        return _derived(ds_id, val, inputs, formula), fb
+
+    periodic_row = loan.get(_PERIODIC_PI)
+    periodic = _row_decimal(periodic_row)
+    if periodic is not None and periodic > 0:
+        val = Decimal(12) * periodic * share
+        inputs = [periodic_row["id"]] + list(share_refs)
+        formula = "12 * {0} * {1}".format(periodic_row["id"], share)
+        fb = _note(
+            "{0}_fallback_ds".format(prefix),
+            "fallback: debt service from securitization P&I x 12",
+            inputs, policy_line="fallback",
+        )
+        return _derived(ds_id, val, inputs, formula), fb
+
+    refs = [r["id"] for r in (total_row, periodic_row) if isinstance(r, dict)]
+    return _note(ds_id, "not computed (scheduled P&I missing)", refs), None
+
+
+def annualization(prefix, rows_input, whole_share_val, codes=None, statement_filing_end_date=None):
+    """Rule set C (B-BAR M1-M4, C1, C2, C4, C6, C12; JUDGE-RULES) income basis,
+    part-year annualization (6-11m), under-6m period basis, servicer-annualized
+    detection, and underwritten NOI fallback.
+    """
+    loan, properties = _index(rows_input)
     indices = sorted(properties.keys())
     ratio_id = "{0}_annualization_ratio".format(prefix)
     class_id = "{0}_annualization".format(prefix)
     noi_id = "{0}_noi".format(prefix)
     noi_uw_id = "{0}_noi_uw".format(prefix)
     basis_id = "{0}_noi_basis".format(prefix)
-    ds_period_id = "{0}_ds_period".format(prefix)
     dscr_id = "{0}_dscr".format(prefix)
     ds_id = "{0}_ds".format(prefix)
     by_id = {
-        row.get("id"): row for row in rows
+        row.get("id"): row for row in rows_input
         if isinstance(row, dict) and row.get("id")
     }
 
-    months = _annualization_months(properties, indices)
-    basis_rows = []
-    period_actual = False
-    noi_value = None
-    if months is not None and 0 < months < 12:
-        noi_value = _figure(
-            by_id, noi_id, _fallback_noi(properties, indices),
-        )
-        uw_value = _figure(
-            by_id, noi_uw_id, _fallback_noi_uw(properties, indices),
-        )
-        basis_ratio = None
-        if noi_value is not None and uw_value not in (None, 0):
-            basis_ratio = noi_value / uw_value
-            period_actual = (
-                abs(basis_ratio - Decimal(months) / Decimal(12))
-                <= Decimal("0.15")
-                and abs(basis_ratio - Decimal(1)) > Decimal("0.25")
-            )
-        if period_actual:
-            text = (
-                "period ({0} months; NOI / underwritten NOI = {1})".format(
-                    months, basis_ratio,
-                )
+    share = _decimal(whole_share_val)
+    split_row = by_id.get("{0}_split".format(prefix))
+    share_refs = [split_row["id"]] if isinstance(split_row, dict) and split_row.get("id") else []
+
+    first, last, months, used_indices, staggered = _statement_period(properties, indices, codes)
+    older_suffix = (
+        "; statement from the filing for period ending {0}".format(statement_filing_end_date)
+        if statement_filing_end_date else ""
+    )
+
+    # Check if we have a valid current operating statement
+    if first is not None and last is not None and months is not None and used_indices:
+        start_iso = first.isoformat()
+        end_iso = last.isoformat()
+        noi_xml_rows = [properties[i][_NOI] for i in used_indices if _NOI in properties[i]]
+        noi_ids = [r["id"] for r in noi_xml_rows]
+        raw_noi = sum((_row_decimal(r) for r in noi_xml_rows), Decimal(0))
+
+        ds_xml_rows = [properties[i].get(_DS) for i in used_indices]
+        has_all_ds = all(r is not None and _row_decimal(r) is not None for r in ds_xml_rows)
+        raw_ds = sum((_row_decimal(r) for r in ds_xml_rows), Decimal(0)) if has_all_ds else None
+        ds_ids = [r["id"] for r in ds_xml_rows if r is not None]
+
+        # Servicer-annualized ratio check (M4 / JUDGE-RULES)
+        total_row = loan.get(_TOTAL_PI)
+        total_pi = _row_decimal(total_row)
+        ratio = None
+        ratio_row = None
+        if raw_ds is not None and total_pi is not None and total_pi > 0 and share is not None and share > 0:
+            denom = Decimal(12) * total_pi * share
+            ratio = raw_ds / denom
+            r_inputs = ds_ids + [total_row["id"]]
+            ratio_row = _derived(
+                ratio_id, ratio, r_inputs,
+                "({0}) / (12 * {1} * {2})".format(_sum_formula(ds_ids), total_row["id"], share),
             )
         else:
-            text = "annualized by the servicer"
-        basis_rows.append(_note(basis_id, text, [noi_id, noi_uw_id]))
+            r_inputs = list(ds_ids)
+            if total_row is not None:
+                r_inputs.append(total_row["id"])
+            if raw_ds is None:
+                r_reason = "debt service missing"
+            elif total_pi is None:
+                r_reason = "scheduled P&I missing"
+            elif total_pi == 0:
+                r_reason = "scheduled P&I is zero"
+            elif share is None:
+                if isinstance(split_row, dict) and split_row.get("split") is None:
+                    r_reason = "loan structure code not filed"
+                else:
+                    r_reason = "whole share missing"
+            else:
+                r_reason = "whole share is zero"
+            ratio_row = _note(ratio_id, "not computed ({0})".format(r_reason), r_inputs)
 
-    ds_rows = []
-    for index in indices:
-        row = properties.get(index, {}).get(_DS)
-        if row is not None and _row_decimal(row) is not None:
-            ds_rows.append(row)
-    total_row = loan.get("totalScheduledPrincipalInterestDueAmount")
-    share = _decimal(whole_share)
-    inputs = [row["id"] for row in ds_rows]
-    if total_row is not None:
-        inputs.append(total_row["id"])
+        # B-BAR M4 (judge v3 rule V3-1): servicer-annualized only when the
+        # statement dates span under 12 months.
+        servicer_annualized = (
+            months < 12
+            and ratio is not None
+            and Decimal("0.97") <= ratio <= Decimal("1.04")
+        )
 
-    def unclear(reason):
-        return basis_rows + [
-            _note(ratio_id, reason, inputs),
-            _note(class_id, "unclear ({0})".format(reason), [ratio_id]),
-        ]
+        out = [ratio_row]
+        if months >= 12:
+            basis_text = "annual: {0} to {1}{2}".format(start_iso, end_iso, older_suffix)
+            out.append(_note(basis_id, basis_text, noi_ids))
+            out.append(_note(class_id, "annual ({0})".format(basis_text), [basis_id]))
+            out.append(_derived(noi_id, raw_noi, noi_ids, _sum_formula(noi_ids)))
+            if raw_ds is not None:
+                ds_row = _derived(ds_id, raw_ds, ds_ids, _sum_formula(ds_ids))
+                out.append(ds_row)
+            else:
+                ds_row, fb = _c6_annual_ds(prefix, loan, share, share_refs, codes)
+                out.append(ds_row)
+                if fb is not None:
+                    out.append(fb)
+            ds_val = _row_decimal(ds_row)
+            if ds_val not in (None, 0):
+                out.append(_derived(
+                    dscr_id, raw_noi / ds_val, [noi_id, ds_id],
+                    "{0} / {1}".format(noi_id, ds_id),
+                ))
+            else:
+                out.append(_note(
+                    dscr_id, "not computed (debt service is zero or missing)", [noi_id, ds_id],
+                ))
+            return out
 
-    def not_computed(reason, extra=None):
-        text = "not computed ({0})".format(reason)
-        refs = inputs + [row["id"] for row in (extra or []) if isinstance(row, dict)]
-        return basis_rows + [
-            _note(ratio_id, text, refs),
-            _note(class_id, text, [ratio_id]),
-        ]
-
-    if not ds_rows:
-        return unclear("annualization unclear (debt service missing)")
-    ds = sum((_row_decimal(row) for row in ds_rows), Decimal(0))
-    total = _row_decimal(total_row)
-    split_row = by_id.get("{0}_split".format(prefix))
-    if isinstance(split_row, dict) and split_row.get("split") is None and share is None:
-        return not_computed("split status unknown", [split_row])
-    if total is None:
-        return not_computed("scheduled P&I missing")
-    if total == 0:
-        return not_computed("scheduled P&I is zero")
-    if share is None:
-        return unclear("annualization unclear")
-    if share <= 0:
-        return not_computed("whole share is zero")
-    if months is not None and months <= 0:
-        months = None  # C-AR (task 55): no usable financial period; spec 5.1 ratio needs no months
-    period_refs = []
-    if months is None:  # the label still cites the financials date rows (missing or invalid)
-        period_refs = [
-            row["id"] for row in (
-                properties.get(index, {}).get(element)
-                for index in indices for element in (_START, _END)
-            ) if isinstance(row, dict) and row.get("id")
-        ]
-
-    denominator = Decimal(12) * total * share
-    ratio = ds / denominator
-    ds_ids = [row["id"] for row in ds_rows]
-    formula = "({0}) / (12 * {1} * {2})".format(
-        _sum_formula(ds_ids), total_row["id"], share,
-    )
-    ratio_row = _derived(ratio_id, ratio, inputs, formula)
-
-    noi_blocked = noi_id in by_id and _row_decimal(by_id[noi_id]) is None
-    ds_blocked = ds_id in by_id and _row_decimal(by_id[ds_id]) is None
-    if period_actual and ds != 0:
-        ds_is_period = months < 12 and abs(
-            ratio - Decimal(months) / Decimal(12)
-        ) <= Decimal("0.04")
-        if not ds_is_period:
-            note = "period ({0} months; ratio = {1})".format(months, ratio)
-            if noi_blocked or ds_blocked:
-                return basis_rows + [
-                    ratio_row,
-                    _note(class_id, note, [ratio_id]),
-                ]
-            ds_period_value = ds * Decimal(months) / Decimal(12)
-            ds_period_row = _derived(
-                ds_period_id, ds_period_value, [ds_id],
-                "{0} * {1} / 12".format(ds_id, months),
+        if servicer_annualized:
+            basis_text = "annual (servicer-annualized): {0} to {1}{2}".format(
+                start_iso, end_iso, older_suffix
             )
-            dscr_row = _derived(
-                dscr_id, noi_value / ds_period_value, [noi_id, ds_period_id],
-                "{0} / {1}".format(noi_id, ds_period_id),
+            out.append(_note(basis_id, basis_text, noi_ids + [ratio_id]))
+            out.append(_note(class_id, "annual ({0})".format(basis_text), [basis_id, ratio_id]))
+            out.append(_derived(noi_id, raw_noi, noi_ids, _sum_formula(noi_ids)))
+            ds_row = _derived(ds_id, raw_ds, ds_ids, _sum_formula(ds_ids))
+            out.append(ds_row)
+            if raw_ds != 0:
+                out.append(_derived(
+                    dscr_id, raw_noi / raw_ds, [noi_id, ds_id],
+                    "{0} / {1}".format(noi_id, ds_id),
+                ))
+            else:
+                out.append(_note(
+                    dscr_id, "not computed (debt service is zero or missing)", [noi_id, ds_id],
+                ))
+            return out
+
+        if 6 <= months <= 11:
+            # B-BAR C1: annualize 6-11 month statements by x 12 / months
+            ann_noi = raw_noi * Decimal(12) / Decimal(months)
+            basis_text = "annualized from {0} months: {1} to {2}{3}".format(
+                months, start_iso, end_iso, older_suffix
             )
-            return basis_rows + [
-                ratio_row, ds_period_row, dscr_row,
-                _note(class_id, note, [ratio_id]),
-            ]
-    if Decimal("0.97") <= ratio <= Decimal("1.04"):
-        note = "annual (debt service / (12 x scheduled P&I x whole share) = {0})".format(ratio)
-    elif months is None:
-        note = "unclear (ratio = {0}; financial period missing)".format(ratio)
-    elif months < 12 and abs(
-        ratio - Decimal(months) / Decimal(12)
-    ) <= Decimal("0.04"):
-        note = "period ({0} months; ratio = {1})".format(months, ratio)
+            out.append(_note(basis_id, basis_text, noi_ids))
+            out.append(_note(class_id, "annual ({0})".format(basis_text), [basis_id]))
+            out.append(_derived(
+                noi_id, ann_noi, noi_ids,
+                "({0}) * 12 / {1}".format(_sum_formula(noi_ids), months),
+            ))
+            if raw_ds is not None:
+                ann_ds = raw_ds * Decimal(12) / Decimal(months)
+                ds_row = _derived(
+                    ds_id, ann_ds, ds_ids,
+                    "({0}) * 12 / {1}".format(_sum_formula(ds_ids), months),
+                )
+                out.append(ds_row)
+            else:
+                ds_row, fb = _c6_annual_ds(prefix, loan, share, share_refs, codes)
+                out.append(ds_row)
+                if fb is not None:
+                    out.append(fb)
+            ds_val = _row_decimal(ds_row)
+            if ds_val not in (None, 0):
+                out.append(_derived(
+                    dscr_id, ann_noi / ds_val, [noi_id, ds_id],
+                    "{0} / {1}".format(noi_id, ds_id),
+                ))
+            else:
+                out.append(_note(
+                    dscr_id, "not computed (debt service is zero or missing)", [noi_id, ds_id],
+                ))
+            return out
+
+        # 1 <= months < 6: period basis (B-BAR C1 / M2 / JUDGE-RULES)
+        basis_text = "period of {0} months: {1} to {2}{3}".format(
+            months, start_iso, end_iso, older_suffix
+        )
+        out.append(_note(basis_id, basis_text, noi_ids))
+        out.append(_note(
+            class_id,
+            "period ({0} months; statement period under 6 months)".format(months),
+            [basis_id],
+        ))
+        out.append(_derived(noi_id, raw_noi, noi_ids, _sum_formula(noi_ids)))
+        if raw_ds is not None:
+            out.append(_derived(ds_id, raw_ds, ds_ids, _sum_formula(ds_ids)))
+            if raw_ds != 0:
+                out.append(_derived(
+                    dscr_id, raw_noi / raw_ds, [noi_id, ds_id],
+                    "{0} / {1}".format(noi_id, ds_id),
+                ))
+            else:
+                out.append(_note(
+                    dscr_id, "not computed (debt service is zero or missing)", [noi_id, ds_id],
+                ))
+        else:
+            out.append(_note(ds_id, "not computed (debt service missing)", noi_ids))
+            out.append(_note(
+                dscr_id, "not computed (debt service is zero or missing)", [noi_id, ds_id],
+            ))
+        return out
+
+    # No valid current operating statement: B-BAR C4 underwritten fallback
+    date_refs = [
+        row["id"] for index in indices for el in (_START, _END)
+        for row in (properties.get(index, {}).get(el),)
+        if isinstance(row, dict) and row.get("id")
+    ]
+    noi_uw_val = _figure(by_id, noi_uw_id, _fallback_noi_uw(properties, indices))
+    if noi_uw_val is not None:
+        basis_text = "underwritten at securitization"
+        noi_uw_refs = ([noi_uw_id] if noi_uw_id in by_id else []) + date_refs
+        out = [
+            _note(ratio_id, "not computed (underwritten NOI basis)", noi_uw_refs),
+            _note(basis_id, basis_text, noi_uw_refs),
+            _note(class_id, "annual (underwritten at securitization)", [basis_id]),
+            _derived(noi_id, noi_uw_val, [noi_uw_id], noi_uw_id),
+            _note(
+                "{0}_fallback_noi_underwritten".format(prefix),
+                "fallback: NOI uses netOperatingIncomeSecuritizationAmount (no current operating statement filed)",
+                [noi_uw_id], policy_line="fallback",
+            ),
+        ]
+        # Per JUDGE-RULES: on underwritten basis, filed most recent DS is NOT used; use C6 only.
+        ds_row, fb = _c6_annual_ds(prefix, loan, share, share_refs, codes)
+        out.append(ds_row)
+        if fb is not None:
+            out.append(fb)
+        ds_val = _row_decimal(ds_row)
+        if ds_val not in (None, 0):
+            out.append(_derived(
+                dscr_id, noi_uw_val / ds_val, [noi_id, ds_id],
+                "{0} / {1}".format(noi_id, ds_id),
+            ))
+        else:
+            reason_text = ds_row.get("text") if isinstance(ds_row, dict) else None
+            out.append(_note(
+                dscr_id,
+                reason_text or "not computed (debt service is zero or missing)",
+                [noi_id, ds_id],
+            ))
+        return out
+
+    # Neither current statement nor underwritten NOI available
+    if staggered:
+        basis_text = "none: properties filed different statement periods"
     else:
-        note = "unclear (ratio = {0}, {1} months)".format(ratio, months)
-    return basis_rows + [ratio_row, _note(class_id, note, [ratio_id] + period_refs)]
+        basis_text = "none: no operating statement filed in the searched filings"
+    return [
+        _note(ratio_id, "not computed (no operating statement filed)", []),
+        _note(basis_id, basis_text, []),
+        _note(class_id, "not computed (no operating statement filed)", [basis_id]),
+        _note(noi_id, "not computed (no operating statement filed)", [basis_id]),
+        _note(ds_id, "not computed (no operating statement filed)", [basis_id]),
+        _note(dscr_id, "not computed (no operating statement filed)", [basis_id]),
+    ]
 
 
 def _int_element(loan, element):
@@ -744,19 +1165,19 @@ def _whole_balance_usable(loan, file_date):
     return not reasons, reasons
 
 
-def split(prefix, rows, whole_rows, codes, file_date):
-    loan, _ = _index(rows)
+def split(prefix, rows_input, whole_rows, codes, file_date):
+    loan, _ = _index(rows_input)
     structure_row = loan.get("loanStructureCode")
     result = []
     if structure_row is None:
         result.append(_note(
             "{0}_split".format(prefix),
-            "not computed (split status unknown)", [],
+            "not computed (loan structure code not filed)", [],
             split=None, value_bool=None,
         ))
         result.append(_note(
             "{0}_whole_balance_usable".format(prefix),
-            "not computed (split status unknown)", [],
+            "not computed (loan structure code not filed)", [],
             usable=None, value_bool=None,
         ))
         return result
@@ -815,18 +1236,20 @@ def _defeased(properties, indices, codes):
     return found, refs
 
 
-def status(prefix, rows, codes):
-    loan, properties = _index(rows)
+def status(prefix, rows_input, codes):
+    loan, properties = _index(rows_input)
     indices = sorted(properties.keys())
     result = []
 
     balance_row = loan.get("reportPeriodEndScheduledLoanBalanceAmount")
     liquidation_row = loan.get("liquidationPrepaymentCode")
     zero = _zero_or_none(_row_decimal(balance_row))
-    liquidation_code = (
-        liquidation_row is not None
-        and bool(str(liquidation_row.get("raw_text", "")).strip())
+    liq_code_text = (
+        str(liquidation_row.get("raw_text", "")).strip()
+        if liquidation_row is not None else ""
     )
+    # Curtailment codes (1, 10, 11) are not liquidation end states (JUDGE-RULES).
+    liquidation_code = bool(liq_code_text) and liq_code_text not in _CURTAILMENT_CODES
     liquidated = bool(zero or liquidation_code)
     liquidated_refs = [
         row["id"] for row in (balance_row, liquidation_row) if isinstance(row, dict)

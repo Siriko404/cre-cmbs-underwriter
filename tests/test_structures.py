@@ -86,7 +86,7 @@ class StructureTests(unittest.TestCase):
     def test_not_sized_reasons(self):
         cases = [
             (dict(annualization="period (3 months; ratio = 0.25)"),
-             "not sized (unannualized sub-12-month NOI)"),
+             "not sized (statement period under 6 months)"),
             (dict(noi=D("0")), "not sized (NOI not positive)"),
         ]
         for overrides, want in cases:

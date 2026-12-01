@@ -52,15 +52,15 @@ CASES = [
             "dscr_uw": D("2.12"),
             "occupancy": D("0.7202"),
             "occupancy_uw": D("0.776"),
-            "debt_yield": "not computed (annualization unclear)",
+            "debt_yield": "not computed (split, amortizing or modified)",
         },
         "months": {
             "202608": ("raised", "raised", "raised", "not raised", "not raised", "not raised", "raised"),
             "202609": ("raised", "raised", "raised", "not raised", "not raised", "not raised", "raised"),
             "202610": ("not raised", "not raised", "not raised", "not raised", "not raised", "not raised", "raised"),
         },
-        "outcome": "watch-list",
-        "rule_line": D("5"),
+        "outcome": "not completed (data missing)",
+        "rule_line": D("3"),
     },
     {
         "tag": "b20b17-13",
@@ -68,12 +68,12 @@ CASES = [
         "cik": "1802215",
         "asset": "13",
         "measures": {
-            "ltv": "not computed (property value missing)",
-            "dscr": "not computed (no DSCR indicator code)",
+            "ltv": D("0"),
+            "dscr": D("2723314") / (D("12") * D("105282.89")),
             "dscr_uw": D("2.06"),
             "occupancy": "not computed (no DSCR indicator code)",
             "occupancy_uw": D("1"),
-            "debt_yield": "not computed (annualization unclear)",
+            "debt_yield": "not computed (balance is zero)",
         },
         "months": {
             "202608": ("not graded (liquidated)",) * 7,
@@ -94,7 +94,7 @@ CASES = [
             "dscr_uw": D("0"),
             "occupancy": D("1"),
             "occupancy_uw": D("1"),
-            "debt_yield": "not computed (unannualized sub-12-month NOI)",
+            "debt_yield": "not computed (statement period under 6 months)",
         },
         "months": {
             "202609": ("not raised",) * 7,
@@ -106,24 +106,25 @@ CASES = [
     },
     {
         "tag": "bnk28-16-002",
-        "kind": "hyphenated asset number, one-property, F-H1 loan",
+        "kind": "portfolio child asset resolved through parent (B-BAR C5)",
         "cik": "1822166",
         "asset": "16-002",
+        "effective_asset": "16",
         "measures": {
-            "ltv": "not computed (split status unknown)",
-            "dscr": "not computed (debt service is zero or missing)",
-            "dscr_uw": "not computed (underwritten DSCR missing)",
+            "ltv": D("10152076.54") / D("22630000"),
+            "dscr": D("1842589.88") / D("612811"),
+            "dscr_uw": D("1.63"),
             "occupancy": D("0.86"),
-            "occupancy_uw": D("0.91"),
-            "debt_yield": "not computed (split status unknown)",
+            "occupancy_uw": D("0.76"),
+            "debt_yield": D("1842589.88") / D("10152076.54"),
         },
         "months": {
-            "202608": ("not reported", "not reported", "not raised", "not reported", "not reported", "not raised", "not raised"),
-            "202609": ("not reported", "not reported", "not raised", "not reported", "not reported", "not raised", "not raised"),
-            "202610": ("not reported", "not reported", "not raised", "not reported", "not reported", "not raised", "not raised"),
+            "202608": ("not raised",) * 7,
+            "202609": ("not raised",) * 7,
+            "202610": ("not raised",) * 7,
         },
-        "outcome": "not completed (data missing)",
-        "rule_line": D("3"),
+        "outcome": "renew / refinance as proposed",
+        "rule_line": D("7"),
     },
 ]
 
@@ -179,7 +180,7 @@ class RecordedLoansReplayTests(unittest.TestCase):
         for case in CASES:
             with self.subTest(tag=case["tag"], kind=case["kind"]):
                 calcs = self._run_loan(case)
-                prefix = "L" + case["asset"]
+                prefix = "L" + case.get("effective_asset", case["asset"])
                 for key, expected in case["measures"].items():
                     row = calcs[f"{prefix}_{key}"]
                     if isinstance(expected, D):

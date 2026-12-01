@@ -195,6 +195,8 @@ class FinishLoanTests(unittest.TestCase):
                 xml_row("L6_P0_mostRecentPhysicalOccupancyPercentage", "mostRecentPhysicalOccupancyPercentage", Decimal("0.95")),
                 xml_row("L6_P0_mostRecentValuationAmount", "mostRecentValuationAmount", Decimal("15000000")),
                 xml_row("L6_P0_mostRecentDebtServiceCoverageCode", "mostRecentDebtServiceCoverageCode", quote="F"),
+                xml_row("L6_P0_mostRecentFinancialsStartDate", "mostRecentFinancialsStartDate", quote="2025-10-01"),
+                xml_row("L6_P0_mostRecentFinancialsEndDate", "mostRecentFinancialsEndDate", quote="2026-09-30"),
             ])
             loaded = {
                 row["id"]: row
@@ -337,7 +339,7 @@ class FinishLoanTests(unittest.TestCase):
             page = (run / "handoff.md").read_text(encoding="utf-8")
             self.assertIn("no prospectus found", page.split("## Limits & Fallbacks", 1)[1])
             self.assertIn("fallbacks: 1\n", out)
-            self.assertIn("verdict: refinance with conditions (rule line 6)\n", out)
+            self.assertIn("verdict: not completed (data missing) (rule line 3)\n", out)
 
     def test_archive_collision_suffix(self):
         with temp_workdir() as tmp, cache_env():

@@ -133,6 +133,9 @@ def _xml_rows_for_asset(
             parsed = loans.parse_root(root)
             if parsed_files is not None:
                 parsed_files[key] = parsed
+        resolved_asset, _ = loans.resolve_parent_asset(parsed, asset_str)
+        if resolved_asset != asset_str:
+            asset_str = resolved_asset
         if asset_str not in parsed:
             available = ", ".join(sorted(parsed.keys()))
             accession = path.stem

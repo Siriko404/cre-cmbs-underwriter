@@ -14,6 +14,7 @@ _CITATION = re.compile(r"\[(" + _ID_BODY + r")\]")
 NON_FIGURES = [
     re.compile(r"\d{4}-\d{2}-\d{2}"),
     re.compile(r"\d{2}-\d{2}-\d{4}"),
+    re.compile(r"\b\d{1,2}/\d{1,2}/\d{2,4}\b"),
     re.compile(r"\brule line \d+\b"),
     re.compile(r"\bTable \d+(?:\.\d+)*\b"),
     re.compile(r"-10%"),
@@ -152,11 +153,20 @@ def _row_texts(row: dict) -> list[str]:
 
 
 def _in_row_text(segment: str, span: tuple[int, int], row: dict) -> bool:
-    """Return True when span falls inside the cited row's verbatim quote, note, or decoded code."""
+    """Return True when span falls inside the cited row's verbatim quote, note,
+    decoded code, or a single pipe-delimited cell extracted from an annex quote.
+    """
+    candidates = []
     for raw in _row_texts(row):
         cleaned = " ".join(raw.replace("|", "/").splitlines()).strip()
-        if not cleaned:
-            continue
+        if cleaned:
+            candidates.append(cleaned)
+        if "|" in raw:
+            for cell in raw.split("|"):
+                c = " ".join(cell.splitlines()).strip()
+                if c:
+                    candidates.append(c)
+    for cleaned in candidates:
         start = 0
         while True:
             pos = segment.find(cleaned, start)

@@ -192,7 +192,7 @@ class LoansTests(unittest.TestCase):
         rows = loans.rows_for(path.parent, path.name, "6", asset)
         result = loans.split("L6", rows, [], CODES, date(2026, 10, 26))
         note = [r for r in result if r["id"] == "L6_split"][0]
-        self.assertIn("not computed (split status unknown)", note["text"])
+        self.assertIn("not computed (loan structure code not filed)", note["text"])
 
     def test_whole_balance_usable_five_conditions(self):
         base_loan = {
@@ -277,7 +277,7 @@ class LoansTests(unittest.TestCase):
         class_note = [r for r in result if r["id"] == "L6_annualization"][0]
         self.assertTrue(class_note["text"].startswith("annual"))
 
-        # months 6 with ratio 0.5 -> period (6 months; ratio = 0.5)
+        # months 6 with ratio 0.5 -> annualized from 6 months (B-BAR C1)
         xml = make_xml(
             {"totalScheduledPrincipalInterestDueAmount": "100",
              "mostRecentDebtServiceCoverageCode": "F"},
@@ -293,11 +293,11 @@ class LoansTests(unittest.TestCase):
         rows = loans.rows_for(path.parent, path.name, "6", asset)
         result = loans.annualization("L6", rows, Decimal(1))
         class_note = [r for r in result if r["id"] == "L6_annualization"][0]
-        self.assertTrue(class_note["text"].startswith("period"))
-        self.assertIn("6 months", class_note["text"])
-        self.assertIn("0.5", class_note["text"])
+        basis = [r for r in result if r["id"] == "L6_noi_basis"][0]
+        self.assertTrue(class_note["text"].startswith("annual"))
+        self.assertEqual(basis["text"], "annualized from 6 months: 2026-01-01 to 2026-06-30")
 
-        # ratio 0.8 months 12 -> unclear
+        # 12-month statement -> annual regardless of DS ratio (JUDGE-RULES)
         xml = make_xml(
             {"totalScheduledPrincipalInterestDueAmount": "100",
              "mostRecentDebtServiceCoverageCode": "F"},
@@ -313,10 +313,11 @@ class LoansTests(unittest.TestCase):
         rows = loans.rows_for(path.parent, path.name, "6", asset)
         result = loans.annualization("L6", rows, Decimal(1))
         class_note = [r for r in result if r["id"] == "L6_annualization"][0]
-        self.assertTrue(class_note["text"].startswith("unclear"))
+        basis = [r for r in result if r["id"] == "L6_noi_basis"][0]
+        self.assertTrue(class_note["text"].startswith("annual"))
+        self.assertEqual(basis["text"], "annual: 2026-01-01 to 2026-12-31")
 
-        # NOI-basis rule: period_actual requires |r - months/12| <= 0.15 and |r-1| > 0.25
-        # ratio 0.5, months 6 -> |0.5-0.5|=0 <=0.15 and |0.5-1|=0.5>0.25 -> period basis
+        # 6-month statement with ratio 1.0 (in 0.97..1.04) -> servicer-annualized (B-BAR M4)
         xml = make_xml(
             {"totalScheduledPrincipalInterestDueAmount": "100",
              "mostRecentDebtServiceCoverageCode": "F"},
@@ -332,7 +333,7 @@ class LoansTests(unittest.TestCase):
         rows = loans.rows_for(path.parent, path.name, "6", asset)
         result = loans.annualization("L6", rows, Decimal(1))
         basis = [r for r in result if r["id"] == "L6_noi_basis"][0]
-        self.assertTrue(basis["text"].startswith("period"))
+        self.assertEqual(basis["text"], "annual (servicer-annualized): 2026-01-01 to 2026-06-30")
 
 
 class InvalidNoteTests(unittest.TestCase):
@@ -458,8 +459,8 @@ class PinTests(unittest.TestCase):
         )
         result = loans.annualization("L6", no_period, Decimal(1))
         note = [r for r in result if r["id"] == "L6_annualization"][0]
-        # C-AR (task 55): spec 5.1 ratio = 1200 / (12 * 100 * 1) = 1.0 needs no months -> annual.
-        self.assertTrue(note["text"].startswith("annual ("), note["text"])
+        # Rule Set C (B-BAR C4): without statement dates and without noi_uw -> no operating statement filed.
+        self.assertEqual(note["text"], "not computed (no operating statement filed)")
 
         _, no_pi = self._asset(
             {"mostRecentDebtServiceCoverageCode": "F"},
@@ -470,7 +471,7 @@ class PinTests(unittest.TestCase):
         )
         result = loans.annualization("L6", no_pi, Decimal(1))
         note = [r for r in result if r["id"] == "L6_annualization"][0]
-        self.assertEqual(note["text"], "not computed (scheduled P&I missing)")
+        self.assertTrue(note["text"].startswith("annual ("), note["text"])
 
     def test_whole_share_fallback_trigger(self):
         cutoff = {"id": "L6_whole_cutoff_balance", "value": Decimal("75")}
@@ -496,7 +497,9 @@ class PinTests(unittest.TestCase):
             [
                 {"mostRecentDebtServiceCoverageCode": "C",
                  "mostRecentNetOperatingIncomeAmount": "1200",
-                 "mostRecentDebtServiceAmount": "1000"},
+                 "mostRecentDebtServiceAmount": "1000",
+                 "mostRecentFinancialsStartDate": "01-01-2026",
+                 "mostRecentFinancialsEndDate": "12-31-2026"},
                 {"mostRecentNetOperatingIncomeAmount": "900",
                  "mostRecentDebtServiceAmount": "500"},
             ],
@@ -513,7 +516,9 @@ class PinTests(unittest.TestCase):
             {},
             [{"mostRecentDebtServiceCoverageCode": "C",
               "mostRecentNetOperatingIncomeAmount": "1000",
-              "mostRecentDebtServiceAmount": "0"}],
+              "mostRecentDebtServiceAmount": "0",
+              "mostRecentFinancialsStartDate": "01-01-2026",
+              "mostRecentFinancialsEndDate": "12-31-2026"}],
         )
         by_id = {
             r["id"]: r for r in loans.aggregate("L6", these_rows, CODES)

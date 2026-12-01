@@ -10,7 +10,7 @@ from .mathx import constant
 _NOI_TAGS = ("noi_m10", "noi_m20")
 _CAP_TAGS = ("cap_p50", "cap_p100")
 _RATE_TAGS = ("rate_p100", "rate_p200")
-_PERIOD_REASON = "not computed (unannualized sub-12-month NOI)"
+_PERIOD_REASON = "not computed (statement period under 6 months)"
 _UNCLEAR_REASON = "not computed (annualization unclear)"
 _NOI_REASON = "not computed (NOI not positive)"
 _DS_REASON = "not computed (debt service is zero or missing)"
@@ -226,10 +226,15 @@ def sensitivity(prefix: str, rows_input, policy: dict) -> list[dict]:
     reason = _annualization_reason(index, annualization_id)
     if reason is not None:
         refs = [annualization_id] if annualization_id in index else []
+        balance_id = prefix + "_balance"
+        valuation_id = prefix + "_valuation"
         result = []
-        for tag in _NOI_TAGS + _CAP_TAGS + _RATE_TAGS:
+        for tag in _NOI_TAGS + _CAP_TAGS:
             result.append(rows.note(prefix + "_" + tag + "_dscr", reason, refs))
             result.append(rows.note(prefix + "_" + tag + "_ltv", reason, refs))
+        for tag in _RATE_TAGS:
+            result.append(rows.note(prefix + "_" + tag + "_dscr", reason, refs))
+            result.append(_valuation_ltv(index, prefix, tag, balance_id, valuation_id))
         return result
 
     noi_id = prefix + "_noi"

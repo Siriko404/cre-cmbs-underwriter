@@ -57,8 +57,7 @@ class WatchModeFlagRuleTests(unittest.TestCase):
             "netOperatingIncomeSecuritizationAmount": "1200000",
             "debtServiceCoverageNetOperatingIncomeSecuritizationPercentage": "1.50",
             "physicalOccupancySecuritizationPercentage": "0.95",
-            "mostRecentFinancialsStartDate": "2026-01-01",
-            "mostRecentFinancialsEndDate": "2026-12-31",
+
             "mostRecentValuationAmount": "15000000",
             "mostRecentValuationDate": "2026-01-01",
             "DefeasedStatusCode": "N",

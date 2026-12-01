@@ -17,6 +17,7 @@
     "reportPeriodInterestRatePercentage",
     "loanStructureCode",
     "paymentTypeCode",
+    "paymentFrequencyCode",
     "periodicPrincipalAndInterestPaymentSecuritizationAmount",
     "scheduledPrincipalBalanceSecuritizationAmount",
     "reportPeriodBeginningScheduleLoanBalanceAmount",

@@ -1,4 +1,4 @@
-"""Seven-line first-match-wins outcome rule (s.6)."""
+"""Seven-line first-match-wins outcome rule (s.6, B-BAR C10)."""
 
 from __future__ import annotations
 
@@ -155,8 +155,17 @@ def decide(prefix, rows, policy, mode):
 
     dscr_row = by_id.get("{0}_dscr".format(prefix))
     dscr = _number(dscr_row)
-    refs = [dscr_row["id"]] if dscr_row is not None else []
-    if dscr is None:
+    ltv_row = by_id.get("{0}_ltv".format(prefix))
+    ltv = _number(ltv_row)
+    refs = []
+    if dscr_row is not None:
+        refs.append(dscr_row["id"])
+    if ltv_row is not None:
+        refs.append(ltv_row["id"])
+
+    # B-BAR C10 / JUDGE-RULES: a verdict other than "not completed (data missing)"
+    # requires both DSCR and LTV to be computed.
+    if dscr is None or (ltv_row is not None and ltv is None):
         return _emit(prefix, 3, refs, _outcome_text(policy, 3))
 
     raised = _raised_flag_ids(by_id, prefix, month, decline)
@@ -167,13 +176,10 @@ def decide(prefix, rows, policy, mode):
     if raised:
         return _emit(prefix, 5, refs + raised, _outcome_text(policy, 5))
 
-    ltv_row = by_id.get("{0}_ltv".format(prefix))
     balance_row = by_id.get("{0}_balance".format(prefix))
-    ltv = _number(ltv_row)
     condition_refs = list(refs)
-    for row in (ltv_row, balance_row):
-        if row is not None:
-            condition_refs.append(row["id"])
+    if balance_row is not None:
+        condition_refs.append(balance_row["id"])
     amount_rows = [
         by_id["{0}_{1}_amount".format(prefix, structure)]
         for structure in ("S1", "S2")
@@ -184,9 +190,7 @@ def decide(prefix, rows, policy, mode):
 
     if dscr < policy_mod.value(policy, "desk_dscr_min"):
         conditions.append("dscr below desk minimum")
-    if ltv is None:
-        conditions.append("LTV not computed")
-    elif ltv > policy_mod.value(policy, "desk_ltv_limit"):
+    if ltv > policy_mod.value(policy, "desk_ltv_limit"):
         conditions.append("LTV above desk limit")
     balance = _number(balance_row)
     sized = any(
