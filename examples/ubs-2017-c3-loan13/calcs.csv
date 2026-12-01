@@ -1,0 +1,198 @@
+id,value,unit,formula,inputs,policy_line,note
+L13_valuation,130000000,USD,L13_P0_mostRecentValuationAmount,L13_P0_mostRecentValuationAmount,,
+L13_valuation_basis,,,,L13_P0_mostRecentValuationAmount;L13_P0_mostRecentValuationDate,,most recent: 2017-07-13
+L13_valuation_uw,130000000,USD,L13_P0_valuationSecuritizationAmount,L13_P0_valuationSecuritizationAmount,,
+L13_noi_uw,6989865,USD,L13_P0_netOperatingIncomeSecuritizationAmount,L13_P0_netOperatingIncomeSecuritizationAmount,,
+L13_noi,8554704,USD,(L13_P0_mostRecentNetOperatingIncomeAmount_M202604) * 12 / 9,L13_P0_mostRecentNetOperatingIncomeAmount_M202604,,
+L13_ds,2047280,USD,(L13_P0_mostRecentDebtServiceAmount_M202604) * 12 / 9,L13_P0_mostRecentDebtServiceAmount_M202604,,
+L13_dscr,4.17857059122347700363409011,x,L13_noi / L13_ds,L13_noi;L13_ds,,
+L13_occupancy,,,,,,not computed (occupancy missing)
+L13_split,,,,L13_loanStructureCode,,split loan
+L13_whole_balance_usable,,,,L13_interestOnlyIndicator;L13_scheduledPrincipalAmount;L13_reportPeriodEndScheduledLoanBalanceAmount;L13_scheduledPrincipalBalanceSecuritizationAmount;L13_originalAmortizationTermNumber;L13_modifiedIndicator;L13_reportPeriodModificationIndicator,,"not computed (split, amortizing or modified): IO indicator not true; scheduled principal not zero; balance differs from securitization balance; amortizing after IO term"
+L13_fallback_statement_window,,,,,fallback,fallback: statement from the filing for period ending 2026-04-13
+L13_annualization_ratio,0.8283564563381076423826847239,ratio,(L13_P0_mostRecentDebtServiceAmount_M202604) / (12 * L13_totalScheduledPrincipalInterestDueAmount * 1.207209855734274266689922164),L13_P0_mostRecentDebtServiceAmount_M202604;L13_totalScheduledPrincipalInterestDueAmount,,
+L13_noi_basis,,,,L13_P0_mostRecentNetOperatingIncomeAmount_M202604,,annualized from 9 months: 2025-01-01 to 2025-09-30; statement from the filing for period ending 2026-04-13
+L13_annualization,,,,L13_noi_basis,,annual (annualized from 9 months: 2025-01-01 to 2025-09-30; statement from the filing for period ending 2026-04-13)
+L13_liquidated,,,,L13_reportPeriodEndScheduledLoanBalanceAmount,,not liquidated
+L13_defeased,,,,L13_P0_DefeasedStatusCode,,not defeased
+L13_special_servicing,,,,,,special servicing not active
+L13_modified,,,,L13_modifiedIndicator;L13_reportPeriodModificationIndicator,,not modified
+L13_rate,0.045862,ratio,L13_reportPeriodInterestRatePercentage,L13_reportPeriodInterestRatePercentage,,
+L13_balance,25000000,USD,L13_whole_cutoff_balance,L13_whole_cutoff_balance,,
+L13_ltv,0.1923076923076923076923076923,ratio,L13_balance / L13_valuation,L13_balance;L13_valuation,,
+L13_ltv_date,,,,L13_P0_mostRecentValuationDate,,2017-07-13
+L13_debt_yield,0.34218816,ratio,L13_noi / L13_balance,L13_noi;L13_balance,,
+L13_breakeven_occupancy,,,,L13_ds;L13_occupancy,,not computed (break-even inputs missing)
+L13_dscr_uw,1.42,x,L13_P0_debtServiceCoverageNetOperatingIncomeSecuritizationPercentage,L13_P0_debtServiceCoverageNetOperatingIncomeSecuritizationPercentage,,
+L13_occupancy_uw,0.893,ratio,L13_P0_physicalOccupancySecuritizationPercentage,L13_P0_physicalOccupancySecuritizationPercentage,,
+L13_noi_vs_uw,0.223872564062396054859428616,ratio,L13_noi / L13_noi_uw - 1,L13_noi;L13_noi_uw,,
+L13_cap_rate,0.06580541538461538461538461538,ratio,L13_noi / L13_valuation,L13_noi;L13_valuation,,
+L13_noi_m10_dscr,3.760713532101129303270681099,x,(L13_noi * (1 + -0.10)) / L13_ds,L13_noi;L13_ds,,
+L13_noi_m10_ltv,0.2136752136752136752136752137,ratio,L13_balance / ((L13_noi * (1 + -0.10)) / L13_cap_rate),L13_balance;L13_noi;L13_cap_rate,,
+L13_noi_m20_dscr,3.342856472978781602907272088,x,(L13_noi * (1 + -0.20)) / L13_ds,L13_noi;L13_ds,,
+L13_noi_m20_ltv,0.2403846153846153846153846154,ratio,L13_balance / ((L13_noi * (1 + -0.20)) / L13_cap_rate),L13_balance;L13_noi;L13_cap_rate,,
+L13_cap_p50_dscr,4.17857059122347700363409011,x,L13_dscr,L13_dscr,,
+L13_cap_p50_ltv,0.2069195362709667821802619219,ratio,L13_balance / (L13_noi / (L13_cap_rate + 50 / 10000)),L13_balance;L13_noi;L13_cap_rate,,
+L13_cap_p100_dscr,4.17857059122347700363409011,x,L13_dscr,L13_dscr,,
+L13_cap_p100_ltv,0.2215313802342412566682161514,ratio,L13_balance / (L13_noi / (L13_cap_rate + 100 / 10000)),L13_balance;L13_noi;L13_cap_rate,,
+L13_rate_p100_dscr,4.974743203618296028220887737,x,"L13_noi / (L13_balance * constant(L13_rate + 100 / 10000, 30))",L13_noi;L13_balance;L13_rate,,
+L13_rate_p100_ltv,0.1923076923076923076923076923,ratio,L13_balance / L13_valuation,L13_balance;L13_valuation,,
+L13_rate_p200_dscr,4.471311261958857516116560098,x,"L13_noi / (L13_balance * constant(L13_rate + 200 / 10000, 30))",L13_noi;L13_balance;L13_rate,,
+L13_rate_p200_ltv,0.1923076923076923076923076923,ratio,L13_balance / L13_valuation,L13_balance;L13_valuation,,
+L13_S1_rate,0.045862,ratio,L13_rate + 0,L13_rate,S1,
+L13_S1_constant,0.06141839602438948727976695086,ratio,"constant(L13_S1_rate, 30)",L13_S1_rate,S1,
+L13_S1_amount_dscr,111428556.312058599563952328,USD,L13_noi / (1.25 * L13_S1_constant),L13_noi;L13_S1_constant,S1,
+L13_S1_amount_ltv,110500000,USD,0.85 * L13_valuation,L13_valuation,S1,
+L13_S1_amount_dy,95052266.66666666666666666667,USD,L13_noi / 0.09,L13_noi,S1,
+L13_S1_amount,95052266.66666666666666666667,USD,"min(L13_S1_amount_dscr, L13_S1_amount_ltv, L13_S1_amount_dy)",L13_S1_amount_dscr;L13_S1_amount_ltv;L13_S1_amount_dy,S1,
+L13_S1_binding,,,,L13_S1_amount_dscr;L13_S1_amount_ltv;L13_S1_amount_dy,S1,debt_yield
+L13_S1_dscr_at_amount,1.465359010096268959270202323,x,L13_noi / (L13_S1_amount * L13_S1_constant),L13_noi;L13_S1_amount;L13_S1_constant,S1,
+L13_S1_covenant_ok,,,,L13_S1_dscr_at_amount,S1,pass
+L13_S2_rate,0.048362,ratio,L13_rate + 0.0025,L13_rate,S2,
+L13_S2_constant,0.06901037624126397512828967971,ratio,"constant(L13_S2_rate, 25)",L13_S2_rate,S2,
+L13_S2_amount_dscr,99170060.68875551329436477403,USD,L13_noi / (1.25 * L13_S2_constant),L13_noi;L13_S2_constant,S2,
+L13_S2_amount_ltv,110500000,USD,0.85 * L13_valuation,L13_valuation,S2,
+L13_S2_amount_dy,95052266.66666666666666666667,USD,L13_noi / 0.09,L13_noi,S2,
+L13_S2_amount,95052266.66666666666666666667,USD,"min(L13_S2_amount_dscr, L13_S2_amount_ltv, L13_S2_amount_dy)",L13_S2_amount_dscr;L13_S2_amount_ltv;L13_S2_amount_dy,S2,
+L13_S2_binding,,,,L13_S2_amount_dscr;L13_S2_amount_ltv;L13_S2_amount_dy,S2,debt_yield
+L13_S2_dscr_at_amount,1.30415170735129996848704959,x,L13_noi / (L13_S2_amount * L13_S2_constant),L13_noi;L13_S2_amount;L13_S2_constant,S2,
+L13_S2_covenant_ok,,,,L13_S2_dscr_at_amount,S2,pass
+L13_P1_check,,,,L13_ltv,P1,pass
+L13_P3_check,,,,L13_ltv,P3,pass
+L13_P4_check,,,,L13_dscr,P4,pass
+L13_P5_check,,,,L13_debt_yield,P5,pass
+L13_noi_uw_M202604,6989865,USD,L13_P0_netOperatingIncomeSecuritizationAmount_M202604,L13_P0_netOperatingIncomeSecuritizationAmount_M202604,,
+L13_noi_M202604,8554704,USD,(L13_P0_mostRecentNetOperatingIncomeAmount_M202604) * 12 / 9,L13_P0_mostRecentNetOperatingIncomeAmount_M202604,,
+L13_ds_M202604,2047280,USD,(L13_P0_mostRecentDebtServiceAmount_M202604) * 12 / 9,L13_P0_mostRecentDebtServiceAmount_M202604,,
+L13_dscr_M202604,4.17857059122347700363409011,x,L13_noi_M202604 / L13_ds_M202604,L13_noi_M202604;L13_ds_M202604,,
+L13_occupancy_M202604,0.9461,ratio,L13_P0_mostRecentPhysicalOccupancyPercentage_M202604,L13_P0_mostRecentPhysicalOccupancyPercentage_M202604,,
+L13_liquidated_M202604,,,,L13_reportPeriodEndScheduledLoanBalanceAmount_M202604,,not liquidated
+L13_defeased_M202604,,,,L13_P0_DefeasedStatusCode_M202604,,not defeased
+L13_special_servicing_M202604,,,,,,special servicing not active
+L13_modified_M202604,,,,L13_modifiedIndicator_M202604;L13_reportPeriodModificationIndicator_M202604,,not modified
+L13_dscr_uw_M202604,1.42,x,L13_P0_debtServiceCoverageNetOperatingIncomeSecuritizationPercentage_M202604,L13_P0_debtServiceCoverageNetOperatingIncomeSecuritizationPercentage_M202604,,
+L13_occupancy_uw_M202604,0.893,ratio,L13_P0_physicalOccupancySecuritizationPercentage_M202604,L13_P0_physicalOccupancySecuritizationPercentage_M202604,,
+L13_noi_uw_M202605,6989865,USD,L13_P0_netOperatingIncomeSecuritizationAmount_M202605,L13_P0_netOperatingIncomeSecuritizationAmount_M202605,,
+L13_noi_M202605,6989865,USD,L13_noi_uw_M202605,L13_noi_uw_M202605,,
+L13_ds_M202605,1829026.640617870495980270699,USD,12 * L13_totalScheduledPrincipalInterestDueAmount_M202605 * 1.191191423782346234914500468,L13_totalScheduledPrincipalInterestDueAmount_M202605;L13_split,,
+L13_dscr_M202605,3.821631049419119957728885758,x,L13_noi_M202605 / L13_ds_M202605,L13_noi_M202605;L13_ds_M202605,,
+L13_occupancy_M202605,,,,,,not computed (occupancy missing)
+L13_liquidated_M202605,,,,L13_reportPeriodEndScheduledLoanBalanceAmount_M202605,,not liquidated
+L13_defeased_M202605,,,,L13_P0_DefeasedStatusCode_M202605,,not defeased
+L13_special_servicing_M202605,,,,,,special servicing not active
+L13_modified_M202605,,,,L13_modifiedIndicator_M202605;L13_reportPeriodModificationIndicator_M202605,,not modified
+L13_dscr_uw_M202605,1.42,x,L13_P0_debtServiceCoverageNetOperatingIncomeSecuritizationPercentage_M202605,L13_P0_debtServiceCoverageNetOperatingIncomeSecuritizationPercentage_M202605,,
+L13_occupancy_uw_M202605,0.893,ratio,L13_P0_physicalOccupancySecuritizationPercentage_M202605,L13_P0_physicalOccupancySecuritizationPercentage_M202605,,
+L13_noi_uw_M202606,6989865,USD,L13_P0_netOperatingIncomeSecuritizationAmount_M202606,L13_P0_netOperatingIncomeSecuritizationAmount_M202606,,
+L13_noi_M202606,6989865,USD,L13_noi_uw_M202606,L13_noi_uw_M202606,,
+L13_ds_M202606,1832962.979107129347417005787,USD,12 * L13_totalScheduledPrincipalInterestDueAmount_M202606 * 1.193755045626545024033454907,L13_totalScheduledPrincipalInterestDueAmount_M202606;L13_split,,
+L13_dscr_M202606,3.813423991468117030840297827,x,L13_noi_M202606 / L13_ds_M202606,L13_noi_M202606;L13_ds_M202606,,
+L13_occupancy_M202606,,,,,,not computed (occupancy missing)
+L13_liquidated_M202606,,,,L13_reportPeriodEndScheduledLoanBalanceAmount_M202606,,not liquidated
+L13_defeased_M202606,,,,L13_P0_DefeasedStatusCode_M202606,,not defeased
+L13_special_servicing_M202606,,,,,,special servicing not active
+L13_modified_M202606,,,,L13_modifiedIndicator_M202606;L13_reportPeriodModificationIndicator_M202606,,not modified
+L13_dscr_uw_M202606,1.42,x,L13_P0_debtServiceCoverageNetOperatingIncomeSecuritizationPercentage_M202606,L13_P0_debtServiceCoverageNetOperatingIncomeSecuritizationPercentage_M202606,,
+L13_occupancy_uw_M202606,0.893,ratio,L13_P0_physicalOccupancySecuritizationPercentage_M202606,L13_P0_physicalOccupancySecuritizationPercentage_M202606,,
+L13_noi_uw_M202607,6989865,USD,L13_P0_netOperatingIncomeSecuritizationAmount_M202607,L13_P0_netOperatingIncomeSecuritizationAmount_M202607,,
+L13_noi_M202607,6989865,USD,L13_noi_uw_M202607,L13_noi_uw_M202607,,
+L13_ds_M202607,1837166.495190202594604602085,USD,12 * L13_totalScheduledPrincipalInterestDueAmount_M202607 * 1.196492672403920182274382894,L13_totalScheduledPrincipalInterestDueAmount_M202607;L13_split,,
+L13_dscr_M202607,3.804698713099672783374841419,x,L13_noi_M202607 / L13_ds_M202607,L13_noi_M202607;L13_ds_M202607,,
+L13_occupancy_M202607,,,,,,not computed (occupancy missing)
+L13_liquidated_M202607,,,,L13_reportPeriodEndScheduledLoanBalanceAmount_M202607,,not liquidated
+L13_defeased_M202607,,,,L13_P0_DefeasedStatusCode_M202607,,not defeased
+L13_special_servicing_M202607,,,,,,special servicing not active
+L13_modified_M202607,,,,L13_modifiedIndicator_M202607;L13_reportPeriodModificationIndicator_M202607,,not modified
+L13_dscr_uw_M202607,1.42,x,L13_P0_debtServiceCoverageNetOperatingIncomeSecuritizationPercentage_M202607,L13_P0_debtServiceCoverageNetOperatingIncomeSecuritizationPercentage_M202607,,
+L13_occupancy_uw_M202607,0.893,ratio,L13_P0_physicalOccupancySecuritizationPercentage_M202607,L13_P0_physicalOccupancySecuritizationPercentage_M202607,,
+L13_noi_uw_M202608,6989865,USD,L13_P0_netOperatingIncomeSecuritizationAmount_M202608,L13_P0_netOperatingIncomeSecuritizationAmount_M202608,,
+L13_noi_M202608,6989865,USD,L13_noi_uw_M202608,L13_noi_uw_M202608,,
+L13_ds_M202608,1841170.415526676008041780606,USD,12 * L13_totalScheduledPrincipalInterestDueAmount_M202608 * 1.199100308323702999027093177,L13_totalScheduledPrincipalInterestDueAmount_M202608;L13_split,,
+L13_dscr_M202608,3.796424785589721823275512743,x,L13_noi_M202608 / L13_ds_M202608,L13_noi_M202608;L13_ds_M202608,,
+L13_occupancy_M202608,,,,,,not computed (occupancy missing)
+L13_liquidated_M202608,,,,L13_reportPeriodEndScheduledLoanBalanceAmount_M202608,,not liquidated
+L13_defeased_M202608,,,,L13_P0_DefeasedStatusCode_M202608,,not defeased
+L13_special_servicing_M202608,,,,,,special servicing not active
+L13_modified_M202608,,,,L13_modifiedIndicator_M202608;L13_reportPeriodModificationIndicator_M202608,,not modified
+L13_dscr_uw_M202608,1.42,x,L13_P0_debtServiceCoverageNetOperatingIncomeSecuritizationPercentage_M202608,L13_P0_debtServiceCoverageNetOperatingIncomeSecuritizationPercentage_M202608,,
+L13_occupancy_uw_M202608,0.893,ratio,L13_P0_physicalOccupancySecuritizationPercentage_M202608,L13_P0_physicalOccupancySecuritizationPercentage_M202608,,
+L13_noi_uw_M202609,6989865,USD,L13_P0_netOperatingIncomeSecuritizationAmount_M202609,L13_P0_netOperatingIncomeSecuritizationAmount_M202609,,
+L13_noi_M202609,6989865,USD,L13_noi_uw_M202609,L13_noi_uw_M202609,,
+L13_ds_M202609,1845207.742922129075747158304,USD,12 * L13_totalScheduledPrincipalInterestDueAmount_M202609 * 1.201729701281500807267695138,L13_totalScheduledPrincipalInterestDueAmount_M202609;L13_split,,
+L13_dscr_M202609,3.788118181712499059239502893,x,L13_noi_M202609 / L13_ds_M202609,L13_noi_M202609;L13_ds_M202609,,
+L13_occupancy_M202609,,,,,,not computed (occupancy missing)
+L13_liquidated_M202609,,,,L13_reportPeriodEndScheduledLoanBalanceAmount_M202609,,not liquidated
+L13_defeased_M202609,,,,L13_P0_DefeasedStatusCode_M202609,,not defeased
+L13_special_servicing_M202609,,,,,,special servicing not active
+L13_modified_M202609,,,,L13_modifiedIndicator_M202609;L13_reportPeriodModificationIndicator_M202609,,not modified
+L13_dscr_uw_M202609,1.42,x,L13_P0_debtServiceCoverageNetOperatingIncomeSecuritizationPercentage_M202609,L13_P0_debtServiceCoverageNetOperatingIncomeSecuritizationPercentage_M202609,,
+L13_occupancy_uw_M202609,0.893,ratio,L13_P0_physicalOccupancySecuritizationPercentage_M202609,L13_P0_physicalOccupancySecuritizationPercentage_M202609,,
+L13_noi_uw_M202610,6989865,USD,L13_P0_netOperatingIncomeSecuritizationAmount_M202610,L13_P0_netOperatingIncomeSecuritizationAmount_M202610,,
+L13_noi_M202610,6989865,USD,L13_noi_uw_M202610,L13_noi_uw_M202610,,
+L13_ds_M202610,1849515.002408857788050633806,USD,12 * L13_totalScheduledPrincipalInterestDueAmount_M202610 * 1.204534893095909342841724921,L13_totalScheduledPrincipalInterestDueAmount_M202610;L13_split,,
+L13_dscr_M202610,3.779296188944784412081154474,x,L13_noi_M202610 / L13_ds_M202610,L13_noi_M202610;L13_ds_M202610,,
+L13_occupancy_M202610,,,,,,not computed (occupancy missing)
+L13_liquidated_M202610,,,,L13_reportPeriodEndScheduledLoanBalanceAmount_M202610,,not liquidated
+L13_defeased_M202610,,,,L13_P0_DefeasedStatusCode_M202610,,not defeased
+L13_special_servicing_M202610,,,,,,special servicing not active
+L13_modified_M202610,,,,L13_modifiedIndicator_M202610;L13_reportPeriodModificationIndicator_M202610,,not modified
+L13_dscr_uw_M202610,1.42,x,L13_P0_debtServiceCoverageNetOperatingIncomeSecuritizationPercentage_M202610,L13_P0_debtServiceCoverageNetOperatingIncomeSecuritizationPercentage_M202610,,
+L13_occupancy_uw_M202610,0.893,ratio,L13_P0_physicalOccupancySecuritizationPercentage_M202610,L13_P0_physicalOccupancySecuritizationPercentage_M202610,,
+L13_F1_M202604,,,,L13_dscr_M202604,F1,not raised
+L13_F2_M202604,,,,L13_dscr_M202604;L13_dscr_uw_M202604,F2,not raised
+L13_F3_M202604,,,,L13_occupancy_M202604;L13_occupancy_uw_M202604,F3,not raised
+L13_F4_M202604,,,,L13_maturityDate_M202604;L13_reportingPeriodEndDate_M202604,F4,not raised
+L13_F5_M202604,,,,L13_paymentStatusLoanCode_M202604,F5,not raised
+L13_F6_M202604,,,,L13_special_servicing_M202604,F6,not raised
+L13_F7_M202604,,,,L13_modified_M202604,F7,not raised
+L13_F1_M202605,,,,L13_dscr_M202605,F1,not raised
+L13_F2_M202605,,,,L13_dscr_M202605;L13_dscr_uw_M202605,F2,not raised
+L13_F3_M202605,,,,L13_occupancy_M202605;L13_occupancy_uw_M202605,F3,not reported
+L13_F4_M202605,,,,L13_maturityDate_M202605;L13_reportingPeriodEndDate_M202605,F4,not raised
+L13_F5_M202605,,,,L13_paymentStatusLoanCode_M202605,F5,raised
+L13_F6_M202605,,,,L13_special_servicing_M202605,F6,not raised
+L13_F7_M202605,,,,L13_modified_M202605,F7,not raised
+L13_F1_M202606,,,,L13_dscr_M202606,F1,not raised
+L13_F2_M202606,,,,L13_dscr_M202606;L13_dscr_uw_M202606,F2,not raised
+L13_F3_M202606,,,,L13_occupancy_M202606;L13_occupancy_uw_M202606,F3,not reported
+L13_F4_M202606,,,,L13_maturityDate_M202606;L13_reportingPeriodEndDate_M202606,F4,not raised
+L13_F5_M202606,,,,L13_paymentStatusLoanCode_M202606,F5,raised
+L13_F6_M202606,,,,L13_special_servicing_M202606,F6,not raised
+L13_F7_M202606,,,,L13_modified_M202606,F7,not raised
+L13_F1_M202607,,,,L13_dscr_M202607,F1,not raised
+L13_F2_M202607,,,,L13_dscr_M202607;L13_dscr_uw_M202607,F2,not raised
+L13_F3_M202607,,,,L13_occupancy_M202607;L13_occupancy_uw_M202607,F3,not reported
+L13_F4_M202607,,,,L13_maturityDate_M202607;L13_reportingPeriodEndDate_M202607,F4,raised
+L13_F5_M202607,,,,L13_paymentStatusLoanCode_M202607,F5,raised
+L13_F6_M202607,,,,L13_special_servicing_M202607,F6,not raised
+L13_F7_M202607,,,,L13_modified_M202607,F7,not raised
+L13_F1_M202608,,,,L13_dscr_M202608,F1,not raised
+L13_F2_M202608,,,,L13_dscr_M202608;L13_dscr_uw_M202608,F2,not raised
+L13_F3_M202608,,,,L13_occupancy_M202608;L13_occupancy_uw_M202608,F3,not reported
+L13_F4_M202608,,,,L13_maturityDate_M202608;L13_reportingPeriodEndDate_M202608,F4,raised
+L13_F5_M202608,,,,L13_paymentStatusLoanCode_M202608,F5,not raised
+L13_F6_M202608,,,,L13_special_servicing_M202608,F6,not raised
+L13_F7_M202608,,,,L13_modified_M202608,F7,not raised
+L13_F1_M202609,,,,L13_dscr_M202609,F1,not raised
+L13_F2_M202609,,,,L13_dscr_M202609;L13_dscr_uw_M202609,F2,not raised
+L13_F3_M202609,,,,L13_occupancy_M202609;L13_occupancy_uw_M202609,F3,not reported
+L13_F4_M202609,,,,L13_maturityDate_M202609;L13_reportingPeriodEndDate_M202609,F4,raised
+L13_F5_M202609,,,,L13_paymentStatusLoanCode_M202609,F5,not raised
+L13_F6_M202609,,,,L13_special_servicing_M202609,F6,not raised
+L13_F7_M202609,,,,L13_modified_M202609,F7,not raised
+L13_F1_M202610,,,,L13_dscr_M202610,F1,not raised
+L13_F2_M202610,,,,L13_dscr_M202610;L13_dscr_uw_M202610,F2,not raised
+L13_F3_M202610,,,,L13_occupancy_M202610;L13_occupancy_uw_M202610,F3,not reported
+L13_F4_M202610,,,,L13_maturityDate_M202610;L13_reportingPeriodEndDate_M202610,F4,raised
+L13_F5_M202610,,,,L13_paymentStatusLoanCode_M202610,F5,not raised
+L13_F6_M202610,,,,L13_special_servicing_M202610,F6,not raised
+L13_F7_M202610,,,,L13_modified_M202610,F7,not raised
+L13_F1_M202611,,,,L13_dscr,F1,not raised
+L13_F2_M202611,,,,L13_dscr;L13_dscr_uw,F2,not raised
+L13_F3_M202611,,,,L13_occupancy;L13_occupancy_uw,F3,not reported
+L13_F4_M202611,,,,L13_maturityDate;L13_reportingPeriodEndDate,F4,raised
+L13_F5_M202611,,,,L13_paymentStatusLoanCode,F5,not raised
+L13_F6_M202611,,,,L13_special_servicing,F6,not raised
+L13_F7_M202611,,,,L13_modified,F7,not raised
+L13_rule_line,5,,5,L13_dscr;L13_ltv;L13_F4_M202611,rule_5,
+L13_outcome,,,,L13_dscr;L13_ltv;L13_F4_M202611,rule_5,watch-list

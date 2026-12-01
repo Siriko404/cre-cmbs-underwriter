@@ -67,6 +67,16 @@ Removes only installed `cre-credit` skill directories containing `SKILL.md`; lea
 
 A reproducible commercial real estate credit prototype. For a public CMBS loan, code re-reads every SEC Form ABS-EE XML element and checks every AI-quoted 424B2 prospectus line; for a user-described property, inputs are user-stated and labelled as such; for Canadian multifamily properties and market exhibits, CMHC Rental Market Survey cells carry their reliability letters and cover 3+ unit rental apartments and row houses only. Code runs every calculation from one written policy file and writes all inputs and outputs to CSV. No machine learning. Not for credit approval; policy limits are desk choices, and the 85% US supervisory LTV ceiling reference (12 CFR Part 34, Subpart D, Appendix A) is unverified until R0-2 completes.
 
+## Example outputs
+
+Real, citation-audited CMBS loan outputs from live SEC Form ABS-EE & 424B2 runs are included under `examples/`:
+
+| Trust / Loan | Income Basis | Credit Handoff | Calculations CSV |
+|---|---|---|---|
+| **Wells Fargo CMBS 2026-5C — Loan 24** | Annual (current) | [handoff.md](examples/wfcmt-2026-5c-loan24/handoff.md) | [calcs.csv](examples/wfcmt-2026-5c-loan24/calcs.csv) |
+| **UBS CMBS 2017-C3 — Loan 13** | Annualized (part-year) | [handoff.md](examples/ubs-2017-c3-loan13/handoff.md) | [calcs.csv](examples/ubs-2017-c3-loan13/calcs.csv) |
+| **BBCMS 2025-5C38 — Loan 3** | Annual (current) | [handoff.md](examples/bbcms-2025-5c38-loan3/handoff.md) | [calcs.csv](examples/bbcms-2025-5c38-loan3/calcs.csv) |
+
 ## Supported agents and test status
 
 Live-tested agents: Claude Code with Claude Haiku (pending B10b live runs) and Claude Sonnet (pending B10b live runs); opencode with DeepSeek (pending B10a/B10b live runs). Codex is installed but not live-tested.
