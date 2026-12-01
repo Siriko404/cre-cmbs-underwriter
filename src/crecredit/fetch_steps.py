@@ -675,11 +675,18 @@ def _walk_statement_window(
             shard = _shard_url(shard_name)
             return _as_json(client.get(shard), shard)
         window, _ = abs_mod.loan_filings(
-            submissions, _as_of_date(as_of), 12, load_shard=load_shard,
+            submissions, _as_of_date(as_of), 14, load_shard=load_shard,
         )
 
     seen = set(fetched_accessions)
+    valid_count = 0
+    for acc in fetched_accessions:
+        xp = abs_dir / "{0}.xml".format(acc)
+        if xp.is_file() and loans.parse(xp).get(effective_asset) is not None:
+            valid_count += 1
     for extra in window:
+        if valid_count >= 12:
+            break
         acc = extra["accession"]
         if acc in seen:
             continue
@@ -689,8 +696,10 @@ def _walk_statement_window(
             continue
         parsed = loans.parse(extra_path)
         obj = parsed.get(effective_asset)
-        if obj is not None and loans.has_valid_statement(obj):
-            return
+        if obj is not None:
+            valid_count += 1
+            if loans.has_valid_statement(obj):
+                return
 
 
 def loan_mode(args, manifest, client, cache, offline, as_of, resolved):

@@ -94,7 +94,7 @@ def client_from_env(contact_value: str | None) -> "Client":
             sleep=lambda _seconds: None,
             opener=replay_opener(replay_dir),
         )
-    return Client(contact_value)
+    return Client(contact_value, retries=6)
 
 
 class Client:
@@ -139,7 +139,7 @@ class Client:
             if elapsed < self.min_interval:
                 self.sleep(self.min_interval - elapsed)
 
-        backoffs = (1, 2, 4)
+        backoffs = (1, 2, 4, 8, 12, 16)
         last_code = None
         for attempt in range(self.retries + 1):
             if attempt > 0:
