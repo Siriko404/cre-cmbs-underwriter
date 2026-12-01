@@ -126,6 +126,24 @@ def _dated_property_rows(index, prefix, element):
         key = _date_key(raw)
         if key is not None:
             dated.append((key, row, raw))
+    if dated:
+        return dated, candidates
+    # B-BAR C5 addition / V3-2: fall back to child P-k valuation dates
+    child_pattern = re.compile(
+        r"^" + re.escape(prefix) + r"_child_[^_]+_P(\d+)_" + re.escape(element) + r"$"
+    )
+    child_found = sorted(
+        str(row_id) for row_id in index if child_pattern.match(str(row_id))
+    )
+    for row_id in child_found:
+        row = index.get(row_id)
+        if not isinstance(row, dict):
+            continue
+        candidates.append(row)
+        raw = _extract_raw(row)
+        key = _date_key(raw)
+        if key is not None:
+            dated.append((key, row, raw))
     return dated, candidates
 
 
@@ -267,9 +285,8 @@ def _ltv_date(index, prefix, mode):
     dates = {entry[0] for entry in dated}
     refs = [entry[1]["id"] for entry in dated if isinstance(entry[1], dict) and entry[1].get("id")]
     if len(dates) > 1:
-        text = "mixed valuation dates: " + ", ".join(
-            _to_iso(entry[2]) for entry in dated
-        )
+        unique_sorted = sorted({_to_iso(entry[2]) for entry in dated})
+        text = "mixed valuation dates: " + ", ".join(unique_sorted)
         out = [rows.note(row_id, text, refs)]
         if used_fallback:
             out.append(rows.note(prefix + "_fallback_ltv_date",
@@ -356,6 +373,8 @@ def _breakeven_loan(index, prefix):
     opex = row_number(index, opex_id)
     revenue = row_number(index, revenue_id)
     occupancy = as_decimal(occupancy_row.get("value") if isinstance(occupancy_row, dict) else None)
+    if occupancy is not None and occupancy > Decimal(1):
+        occupancy = occupancy / Decimal(100)
     ds_id = prefix + "_ds"
     ds = row_number(index, ds_id)
     refs = []
@@ -512,15 +531,29 @@ def _occupancy_uw(index, prefix):
         src = index.get(prop_id)
         value = as_decimal(src.get("value") if isinstance(src, dict) else None)
         if isinstance(src, dict) and value is not None:
-            return rows.derived(row_id, value, [prop_id], prop_id)
+            if value > Decimal(1):
+                scaled = value / Decimal(100)
+                label = "filed in percent ({0}), read as {1}".format(
+                    rows.fmt_decimal(value), rows.fmt_decimal(scaled),
+                )
+                derived_row = rows.derived(row_id, scaled, [prop_id], "{0} / 100".format(prop_id))
+                derived_row["note"] = label
+                fb = rows.note(
+                    prefix + "_fallback_occupancy_uw_pct_scale",
+                    "fallback: underwritten occupancy {0}".format(label),
+                    [prop_id],
+                    policy_line="fallback",
+                )
+                return [derived_row, fb]
+            return [rows.derived(row_id, value, [prop_id], prop_id)]
     if len(indices) != 1:
         noi_id = prefix + "_noi"
         refs = [noi_id] if noi_id in index else []
-        return rows.note(row_id, "not computed (multi-property underwritten occupancy)", refs)
+        return [rows.note(row_id, "not computed (multi-property underwritten occupancy)", refs)]
     prop_id = "{0}_P{1}_{2}".format(prefix, indices[0], _OCCUPANCY_UW)
     src = index.get(prop_id)
     refs = [src["id"]] if isinstance(src, dict) and src.get("id") else []
-    return rows.note(row_id, "not computed (underwritten occupancy missing)", refs)
+    return [rows.note(row_id, "not computed (underwritten occupancy missing)", refs)]
 
 
 def measures(prefix, rows_input, policy, mode="loan"):
@@ -545,7 +578,7 @@ def measures(prefix, rows_input, policy, mode="loan"):
 
     if mode != "property":
         result.extend(_dscr_uw(index, prefix))
-        result.append(_occupancy_uw(index, prefix))
+        result.extend(_occupancy_uw(index, prefix))
         result.append(_noi_vs_uw(index, prefix))
 
     result.append(_cap_rate(index, prefix))

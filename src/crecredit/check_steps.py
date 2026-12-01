@@ -158,7 +158,7 @@ def _xml_rows_for_asset(
             raise errors.StepFailed(
                 "check", "reportingPeriodEndDate is not a date"
             )
-        parsed_list.append((path, asset, end_date, end_raw, decoded))
+        parsed_list.append((path, asset, end_date, end_raw, decoded, parsed))
 
     # determine latest by end_date (fallback filename)
     latest_index = 0
@@ -172,7 +172,7 @@ def _xml_rows_for_asset(
     rel_base = run_dir
     all_rows = []
     file_as_of = {}
-    for idx, (path, asset, end_date, end_raw, decoded) in enumerate(parsed_list):
+    for idx, (path, asset, end_date, end_raw, decoded, parsed_doc) in enumerate(parsed_list):
         rel_path = path.relative_to(run_dir).as_posix()
         month = None if idx == latest_index else end_raw
         suffix = _row_suffix(month)
@@ -200,6 +200,42 @@ def _xml_rows_for_asset(
                 row["property_index"] = index
             generated.append(row)
             present.add(row_id)
+        # B-BAR C5 addition / V3-2: collect child P-k valuation dates on latest filing
+        if idx == latest_index:
+            child_prefix = asset_str + "-"
+            for child_key in sorted(parsed_doc.keys()):
+                if not child_key.startswith(child_prefix):
+                    continue
+                child_suffix = child_key[len(child_prefix):]
+                if not child_suffix or "-" in child_suffix:
+                    continue
+                child_props = parsed_doc[child_key].get("properties") or []
+                for p_idx, prop in enumerate(child_props):
+                    if not isinstance(prop, dict):
+                        continue
+                    for element in ("mostRecentValuationDate", "valuationSecuritizationDate"):
+                        raw_val = prop.get(element)
+                        if raw_val is None or not str(raw_val).strip():
+                            continue
+                        raw_text = str(raw_val).strip()
+                        row_id = "L{0}_child_{1}_P{2}_{3}".format(
+                            asset_str, child_suffix, p_idx, element
+                        )
+                        if row_id in present:
+                            continue
+                        generated.append({
+                            "id": row_id,
+                            "kind": "xml",
+                            "file": rel_path,
+                            "asset_number": child_key,
+                            "level": "property",
+                            "property_index": p_idx,
+                            "element": element,
+                            "raw_text": raw_text,
+                            "value": None,
+                            "scale": 1,
+                        })
+                        present.add(row_id)
         # fix file field to relative path (rows_for uses passed file)
         for r in generated:
             r["file"] = rel_path

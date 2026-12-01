@@ -475,46 +475,107 @@ def _check_assets(path, assets, accession, filing_date):
     return available
 
 
-def _forms_424b2(submissions, as_of):
-    recent = submissions.get("filings", {}).get("recent", {})
+def _collect_424b_section(section, as_of, wanted_forms):
+    if not isinstance(section, dict):
+        return []
+    accessions = section.get("accessionNumber", []) or []
+    forms = section.get("form", []) or []
+    dates = section.get("filingDate", []) or []
+    primaries = section.get("primaryDocument", []) or []
     result = []
-    for accession, form, filed in zip(
-        recent.get("accessionNumber", []),
-        recent.get("form", []),
-        recent.get("filingDate", []),
-    ):
-        if form != "424B2":
+    for idx, (accession, form, filed) in enumerate(zip(accessions, forms, dates)):
+        if form not in wanted_forms:
             continue
         filed_date = loans.parse_date(str(filed))
         if filed_date is None or filed_date > as_of:
             continue
-        result.append({"accession": accession, "filing_date": filed_date})
+        primary = primaries[idx] if idx < len(primaries) else None
+        result.append({
+            "accession": accession,
+            "filing_date": filed_date,
+            "form": form,
+            "primary_document": str(primary).strip() if primary else None,
+        })
     return result
 
 
-def _primary_document(index):
+def _forms_424b2(submissions, as_of, load_shard=None):
+    filings_root = submissions.get("filings", {}) if isinstance(submissions, dict) else {}
+    recent = filings_root.get("recent", {})
+    found = _collect_424b_section(recent, as_of, ("424B2",))
+    if not found and load_shard is not None:
+        for shard in filings_root.get("files", []) or []:
+            shard_name = shard.get("name") if isinstance(shard, dict) else None
+            if not shard_name:
+                continue
+            found.extend(_collect_424b_section(load_shard(shard_name), as_of, ("424B2",)))
+            if found:
+                break
+    if not found:
+        found = _collect_424b_section(recent, as_of, ("424B5",))
+        if not found and load_shard is not None:
+            for shard in filings_root.get("files", []) or []:
+                shard_name = shard.get("name") if isinstance(shard, dict) else None
+                if not shard_name:
+                    continue
+                found.extend(_collect_424b_section(load_shard(shard_name), as_of, ("424B5",)))
+                if found:
+                    break
+    return found
+
+
+def _primary_document(index, preferred=None):
     items = index.get("directory", {}).get("item", [])
-    names = [str(item.get("name", "")) for item in items]
-    documents = [
-        name for name in names
-        if re.search(r"\.html?$", name, re.IGNORECASE)
-        and "-index" not in name.lower()
+    html_items = [
+        item for item in items
+        if re.search(r"\.html?$", str(item.get("name", "")), re.IGNORECASE)
+        and "-index" not in str(item.get("name", "")).lower()
     ]
-    if not documents:
+    if not html_items:
         raise StepFailed("fetch", "no primary document in 424B2 filing")
-    return documents[0]
+    if preferred:
+        pref_low = str(preferred).strip().lower()
+        for item in html_items:
+            if str(item.get("name", "")).lower() == pref_low:
+                return str(item["name"])
+    # Skip XBRL viewer summaries / R*.htm fragments when real HTML docs exist
+    non_xbrl = [
+        item for item in html_items
+        if str(item.get("name", "")).lower() != "filingsummary.htm"
+        and not re.fullmatch(r"r\d+\.html?", str(item.get("name", "")), re.IGNORECASE)
+    ]
+    pool = non_xbrl or html_items
+    sized = []
+    for pos, item in enumerate(pool):
+        raw_size = item.get("size")
+        try:
+            sz = int(str(raw_size).strip()) if raw_size not in (None, "") else None
+        except (TypeError, ValueError):
+            sz = None
+        if sz is not None:
+            sized.append((sz, -pos, str(item["name"])))
+    if sized:
+        return max(sized)[2]
+    return str(pool[0]["name"])
 
 
 def _select_424b2(client, cik, name, submissions, as_of, latest_accession):
+    def load_shard(shard_name):
+        shard = _shard_url(shard_name)
+        return _as_json(client.get(shard), shard)
+
     candidates = []
-    for entry in _forms_424b2(submissions, as_of):
-        candidates.append((entry["filing_date"], entry["accession"], cik, None))
+    for entry in _forms_424b2(submissions, as_of, load_shard=load_shard):
+        candidates.append((
+            entry["filing_date"], entry["accession"], cik, None,
+            entry.get("primary_document"),
+        ))
     depositor = trusts.depositor_cik(client, cik, latest_accession)
     if depositor is not None:
         other_url = _submissions_url(depositor)
         other = _as_json(client.get(other_url), other_url)
         token = str(name).strip().split()[-1] if str(name).strip() else ""
-        for entry in _forms_424b2(other, as_of):
+        for entry in _forms_424b2(other, as_of, load_shard=load_shard):
             current = _index_url(depositor, entry["accession"])
             index = _as_json(client.get(current), current)
             directory = index.get("directory", {})
@@ -525,11 +586,12 @@ def _select_424b2(client, cik, name, submissions, as_of, latest_accession):
             if token and token.lower() in (title + " " + names).lower():
                 candidates.append((
                     entry["filing_date"], entry["accession"], depositor, index,
+                    entry.get("primary_document"),
                 ))
     if not candidates:
         return None
     best = max(candidates, key=lambda candidate: (candidate[0], candidate[1]))
-    return best[2], best[1], best[3], best[0]
+    return best[2], best[1], best[3], best[0], best[4]
 
 
 def _write_prospectus(manifest, html, asset, url, filing_date):
@@ -685,11 +747,11 @@ def loan_mode(args, manifest, client, cache, offline, as_of, resolved):
             manifest["fallbacks"].append(FALLBACK_NO_PROSPECTUS)
             text = "no prospectus found\n"
         else:
-            owner, accession, index, filed = chosen
+            owner, accession, index, filed, preferred_doc = chosen
             if index is None:
                 current = _index_url(owner, accession)
                 index = _as_json(client.get(current), current)
-            document = _primary_document(index)
+            document = _primary_document(index, preferred=preferred_doc)
             url = _doc_url(owner, accession, document)
             text = _write_prospectus(
                 manifest, _as_bytes(client.get(url)), effective_asset, url, filed

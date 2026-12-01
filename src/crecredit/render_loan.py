@@ -14,10 +14,20 @@ _DATE_CELL = re.compile(
 _NUMERIC_CELL = re.compile(r"^[+-]?\$?\d[\d,]*(?:\.\d+)?%?x?$")
 _ANNEX_SKIP_TOKENS = frozenset({
     "refinance", "acquisition", "hard", "soft", "in place", "springing",
-    "fee", "leasehold", "fee/leasehold", "yes", "no", "nap", "n/a",
+    "fee", "fee simple", "leasehold", "fee/leasehold", "yes", "no", "nap", "n/a",
     "various", "none", "fixed", "floating", "lockbox", "cash management",
     "upfront", "full", "partial", "actual/360", "30/360", "daca",
     "recourse", "non-recourse", "io", "amortizing",
+    "office", "retail", "industrial", "multifamily", "lodging", "hotel",
+    "mixed use", "self storage", "warehouse", "healthcare", "other",
+    "cooperative housing", "mobile home park", "manufactured housing",
+})
+_US_STATES = frozenset({
+    "al", "ak", "az", "ar", "ca", "co", "ct", "de", "dc", "fl", "ga", "hi",
+    "id", "il", "in", "ia", "ks", "ky", "la", "me", "md", "ma", "mi", "mn",
+    "ms", "mo", "mt", "ne", "nv", "nh", "nj", "nm", "ny", "nc", "nd", "oh",
+    "ok", "or", "pa", "ri", "sc", "sd", "tn", "tx", "ut", "vt", "va", "wa",
+    "wv", "wi", "wy",
 })
 _FLAG_LABELS = {
     1: "F1 DSCR below floor",
@@ -60,7 +70,7 @@ def _is_table_row(text):
     return raw.count("|") >= 3 or _clean(raw).count(" / ") >= 3
 
 
-def _extract_annex_fact(field: str, raw_quote: str) -> str:
+def _extract_annex_fact(field: str, raw_quote: str, skip_values: set[str] | None = None) -> str:
     """Extract the specific fact (sponsor name or report date) from a
     pipe-delimited prospectus annex row so no table row is ever dumped in a cell.
     """
@@ -81,12 +91,13 @@ def _extract_annex_fact(field: str, raw_quote: str) -> str:
         return "see prospectus annex"
 
     if field == "sponsor":
+        skip = {s.lower() for s in (skip_values or set()) if s}
         # Skip loan id, originator, property name (first 3 cells)
         for cell in cells[3:]:
             if not cell:
                 continue
             low = cell.lower()
-            if low in _ANNEX_SKIP_TOKENS:
+            if low in _ANNEX_SKIP_TOKENS or low in _US_STATES or low in skip:
                 continue
             if _DATE_CELL.match(cell) or _NUMERIC_CELL.match(cell):
                 continue
@@ -100,13 +111,13 @@ def _extract_annex_fact(field: str, raw_quote: str) -> str:
     return "see prospectus annex"
 
 
-def _fact_text(index, row_id, field=None):
+def _fact_text(index, row_id, field=None, skip_values=None):
     row = index.get(row_id)
     if row is None:
         return "not reported"
     raw = (row or {}).get("quote") or (row or {}).get("note") or "not reported"
     if _is_table_row(raw):
-        extracted = _extract_annex_fact(field or "", str(raw))
+        extracted = _extract_annex_fact(field or "", str(raw), skip_values=skip_values)
         return handoff.cite(_clean(extracted), row_id)
     return handoff.cite(_clean(raw), row_id)
 
@@ -379,7 +390,13 @@ def render(data_rows: list[dict], calcs_rows: list[dict], request: dict) -> str:
         ["City", _text(index, property_city) if property_city else "not reported"],
         ["State", _text(index, property_state) if property_state else "not reported"],
         ["Type", type_text],
-        ["Sponsor", _fact_text(index, prefix + "_sponsor", field="sponsor")],
+        ["Sponsor", _fact_text(
+            index, prefix + "_sponsor", field="sponsor",
+            skip_values={
+                str((index.get(rid) or {}).get("quote") or "").strip()
+                for rid in (property_name, property_city, property_state) if rid
+            },
+        )],
         ["Largest tenant concentration", _figure(index, prefix + "_largest_tenant_ps", "pct")],
     ]
     if request.get("drawn_asset"):

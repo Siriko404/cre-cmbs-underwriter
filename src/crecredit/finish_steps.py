@@ -406,12 +406,28 @@ def _no_prospectus_rows(prefix: str, result: list[dict], split: bool) -> list[di
 
 
 def rate_row(prefix: str, xml_rows: list[dict]) -> list[dict]:
-    """Identity row for the latest filing's current rate, shared by loan and watch."""
+    """Identity row for the latest filing's current rate (with B-BAR C14 >1 as /100)."""
     source_id = prefix + "_reportPeriodInterestRatePercentage"
     source = next((row for row in xml_rows if row.get("id") == source_id), None)
     value = _decimal(source.get("value")) if source else None
     if value is None:
         return []
+    if value > Decimal(1):
+        scaled = value / Decimal(100)
+        label = "filed in percent ({0}), read as {1}".format(
+            rows.fmt_decimal(value), rows.fmt_decimal(scaled),
+        )
+        r = rows.derived(
+            prefix + "_rate", scaled, [source_id], "{0} / 100".format(source_id), "ratio"
+        )
+        r["note"] = label
+        fb = rows.note(
+            prefix + "_fallback_rate_pct_scale",
+            "fallback: rate {0}".format(label),
+            [source_id],
+            policy_line="fallback",
+        )
+        return [r, fb]
     return [rows.derived(
         prefix + "_rate", value, [source_id], source_id, "ratio"
     )]

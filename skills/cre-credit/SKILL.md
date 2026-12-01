@@ -44,7 +44,7 @@ python3 skills/cre-credit/tools/fetch.py watch <TRUST> --loans <ASSET,...> [--mo
 python3 skills/cre-credit/tools/fetch.py market <CITY> [--workbook FILE] [--offline]
 ```
 
-FETCH clears `run/` before every run. Exceptions: interactive property keeps `run/rows.json`; watch keeps cached rows copied into `run/sources/rows/`. Online: FETCH selects three latest-dated Form ABS-EE filings on or before `--as-of`, keeps highest accession for same-day duplicates, records others as fallbacks, opens latest-dated 424B2 prospectus under trust or its depositor. No prospectus: FETCH uses ABS-EE only; prospectus-dependent rows print `not computed (no prospectus found)`. Watch uses cached prospectus rows only from `cache/` (or `CRE_CREDIT_CACHE`) and current `run/`. Watch never reads `runs/`. Offline runs use `cache/`, need no network contact.
+FETCH clears `run/` before every run. Exceptions: interactive property keeps `run/rows.json`; watch keeps cached rows copied into `run/sources/rows/`. Online: FETCH selects three latest-dated Form ABS-EE filings on or before `--as-of` (walking back up to 12 when latest lacks valid statement), keeps highest accession for same-day duplicates, records others as fallbacks, opens latest-dated 424B2 prospectus under trust or its depositor. No prospectus: FETCH uses ABS-EE only; prospectus-dependent rows print `not computed (no prospectus found)`. Watch uses cached prospectus rows only from `cache/` (or `CRE_CREDIT_CACHE`) and current `run/`. Watch never reads `runs/`. Offline runs use `cache/`, need no network contact.
 
 ### Step 2 — READ / INTERVIEW (AI)
 
@@ -94,6 +94,8 @@ Watch prints one `verdict L<a>: <outcome> (rule line <n>)` line per loan. Market
 - `scale` — `1`, `1000`, `1000000` or `1000000000` for numeric fields; otherwise `null`.
 - `value` — `parse_printed(printed) * scale` for numeric rows, `null` otherwise; never omit it.
 - `column` — exact annex header cell for annex-row `phase1`, `phase2`, `pca`; otherwise `null`.
+
+Split loans: check summary passages, whole-loan tables, and annex rows for `whole_cutoff_balance` (headers like `Whole Loan Cut-off Date Balance`, `Total Loan Cut-off Date Balance`, `Cut-off Date Whole Loan Balance`) and `whole_original_balance` (`Whole Loan Original Balance`, `Original Whole Loan Balance`). Extract exact printed number and scale from loan's own row; never return empty `rows` when passages hold disclosed facts.
 
 Omit absent facts. Leave row out when loan's own section lacks fact, annex cell is `NAP` or blank, or date is non-date text such as `Various`. Never write "not disclosed" row. Never invent number, date, name or quote. Never join, edit, compute or round quote. No prospectus: `rows` empty.
 

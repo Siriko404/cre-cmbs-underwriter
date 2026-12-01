@@ -2,7 +2,8 @@
 
 ``flatten`` turns HTML bytes into one line per visible block or table row;
 table cells on a row are joined by `` | ``. ``cut`` selects one loan's summary
-section and annex row from those lines and renders ``passages.md`` text.
+section, whole-loan summary rows, and annex rows from those lines and renders
+``passages.md`` text.
 """
 
 from __future__ import annotations
@@ -15,15 +16,24 @@ _MAX_PASSAGE_ROWS = 100
 _MAX_TOTAL_CHARS = 150000
 
 _LOAN_ANY = re.compile(
-    r"^(?:LOAN|Loan)\s+(?:#|No\.)\s*(\d+)\b", re.IGNORECASE
+    r"^(?:(?:Mortgage\s+)?Loan\s+(?:(?:#|No\.?)\s*(\d+)|(\d+)(?=\s*[:\-–—]|\s*$)))",
+    re.IGNORECASE,
 )
 _ANNEX = re.compile(r"^(ANNEX|Annex) A\b", re.IGNORECASE)
 _ANNEX_NEXT = re.compile(r"^(ANNEX|Annex) [B-Z]\b", re.IGNORECASE)
 _HEADER_LABEL = re.compile(
-    r"^(?:(?:mortgage\s+)?loan\s*)?"
-    r"(?:#|no\.?|number|id(?:\s+(?:#|no\.?|number))?)$",
+    r"^(?:(?:(?:prospectus|mortgage)\s+)?(?:loan|asset)(?:\s*/\s*property)?\s*)?"
+    r"(?:#|no\.?|number|id(?:\s+(?:#|no\.?|number))?)"
+    r"(?:\s*/\s*property\s*(?:#|no\.?|number|id))?"
+    r"(?:\s*(?:\(\d+\)|[*†]))*$",
     re.IGNORECASE,
 )
+_PREFIX_COL0_LABELS = frozenset({
+    "", "seq", "seq.", "footnote", "footnotes", "control", "control #",
+    "control no.", "control number", "flag", "loan/property flag",
+    "loan / property flag", "property flag",
+})
+_FOOTNOTE_TAIL = re.compile(r"(?:\s*(?:\(\d+\)|[*†]))+$")
 
 _SKIP_TAGS = frozenset({"script", "style"})
 _BLOCK_TAGS = frozenset({
@@ -134,20 +144,42 @@ def flatten(html: bytes) -> list[str]:
     return parser.finish()
 
 
+def _loan_heading_number(line: str) -> str | None:
+    match = _LOAN_ANY.match(line)
+    if match is None:
+        return None
+    return match.group(1) or match.group(2)
+
+
 def _loan_heading(line: str, number: str) -> bool:
-    return re.match(
-        r"^(?:LOAN|Loan)\s+(?:#|No\.)\s*" + re.escape(number) + r"\b",
-        line,
-        re.IGNORECASE,
-    ) is not None
+    found = _loan_heading_number(line)
+    if found is None:
+        return False
+    if found == number:
+        return True
+    return found.isdigit() and number.isdigit() and int(found) == int(number)
 
 
 def _is_row(line: str) -> bool:
     return " | " in line
 
 
+def _cell_at(line: str, col: int) -> str:
+    cells = line.split(" | ")
+    return cells[col].strip() if col < len(cells) else ""
+
+
 def _first_cell(line: str) -> str:
     return line.split(" | ", 1)[0].strip()
+
+
+def _cell_matches_number(cell: str, number: str) -> bool:
+    cleaned = _FOOTNOTE_TAIL.sub("", cell.strip()).strip()
+    if not cleaned:
+        return False
+    if cleaned == number:
+        return True
+    return cleaned.isdigit() and number.isdigit() and int(cleaned) == int(number)
 
 
 def is_header_label(cell: str) -> bool:
@@ -155,24 +187,50 @@ def is_header_label(cell: str) -> bool:
     return _HEADER_LABEL.match(cell.strip()) is not None
 
 
-def _is_header_line(line: str) -> bool:
+def _header_id_col(line: str, min_cols: int = 5) -> int | None:
+    if not _is_row(line):
+        return None
     cells = line.split(" | ")
-    return _is_row(line) and len(cells) >= 5 and is_header_label(cells[0])
+    if len(cells) < min_cols:
+        return None
+    if is_header_label(cells[0]):
+        return 0
+    if (
+        len(cells) >= min_cols + 1
+        and is_header_label(cells[1])
+        and cells[0].strip().lower() in _PREFIX_COL0_LABELS
+    ):
+        return 1
+    return None
+
+
+def _is_header_line(line: str) -> bool:
+    return _header_id_col(line, min_cols=5) is not None
+
+
+def _is_whole_loan_header(line: str) -> int | None:
+    low = line.lower()
+    if "whole loan" not in low and "companion loan" not in low:
+        return None
+    return _header_id_col(line, min_cols=3)
 
 
 def _annex_header_index(lines: list[str]) -> int | None:
-    candidates = [i for i, line in enumerate(lines) if _is_header_line(line)]
-    for index in candidates:
+    candidates = [
+        (i, col) for i, line in enumerate(lines)
+        if (col := _header_id_col(line, min_cols=5)) is not None
+    ]
+    for index, col in candidates:
         rows = [
             j for j in range(index + 1, min(index + 4, len(lines)))
             if _is_row(lines[j])
         ]
-        if any(_first_cell(lines[j]) == "1" for j in rows):
+        if any(_cell_matches_number(_cell_at(lines[j], col), "1") for j in rows):
             return index
-    return candidates[-1] if candidates else None
+    return candidates[-1][0] if candidates else None
 
 
-def _annex_headers(lines: list[str]) -> tuple[list[int], int]:
+def _annex_headers(lines: list[str]) -> tuple[list[tuple[int, int]], int]:
     first = _annex_header_index(lines)
     if first is None:
         return [], len(lines)
@@ -183,7 +241,11 @@ def _annex_headers(lines: list[str]) -> tuple[list[int], int]:
         ),
         len(lines),
     )
-    return [i for i in range(first, end) if _is_header_line(lines[i])], end
+    found = [
+        (i, col) for i in range(first, end)
+        if (col := _header_id_col(lines[i], min_cols=5)) is not None
+    ]
+    return found, end
 
 
 def _summary_indices(
@@ -196,9 +258,9 @@ def _summary_indices(
         return None
     end = len(lines)
     for i in range(start + 1, len(lines)):
-        match = _LOAN_ANY.match(lines[i])
+        other = _loan_heading_number(lines[i])
         if (
-            (match is not None and match.group(1) != number)
+            (other is not None and not _loan_heading(lines[i], number))
             or _ANNEX.match(lines[i])
             or (header is not None and i == header)
         ):
@@ -207,13 +269,23 @@ def _summary_indices(
     return list(range(start, end))
 
 
+_PAGE_BREAK = re.compile(
+    r"^(?:A-\d+(?:-\d+)?|\d+|Annex\s+A(?:-?\d+)?\s*\(continued\)|\(continued\))$",
+    re.IGNORECASE,
+)
+
+
+def _is_page_break(line: str) -> bool:
+    return _PAGE_BREAK.match(line.strip()) is not None
+
+
 def _chunk_indices(
-    lines: list[str], header: int, stop: int, number: str
+    lines: list[str], header: int, stop: int, number: str, id_col: int = 0
 ) -> list[int] | None:
     own = None
     i = header + 1
-    while i < stop and _is_row(lines[i]):
-        if _first_cell(lines[i]) == number:
+    while i < stop and (_is_row(lines[i]) or _is_page_break(lines[i])):
+        if _is_row(lines[i]) and _cell_matches_number(_cell_at(lines[i], id_col), number):
             own = i
             break
         i += 1
@@ -221,11 +293,32 @@ def _chunk_indices(
         return None
     indices = [header, own]
     for i in range(own + 1, stop):
-        if _is_row(lines[i]) and _first_cell(lines[i]) == "":
+        if _is_row(lines[i]) and _cell_at(lines[i], id_col) == "":
             indices.append(i)
         else:
             break
     return indices
+
+
+def _whole_loan_table_chunks(
+    lines: list[str], number: str, limit: int, covered: set[int]
+) -> list[list[int]]:
+    """Surface split/whole-loan summary tables appearing before Annex A."""
+    wl_headers = [
+        (i, col) for i in range(limit)
+        if (col := _is_whole_loan_header(lines[i])) is not None
+    ]
+    chunks: list[list[int]] = []
+    for pos, (hdr, col) in enumerate(wl_headers):
+        stop = wl_headers[pos + 1][0] if pos + 1 < len(wl_headers) else limit
+        chunk = _chunk_indices(lines, hdr, stop, number, id_col=col)
+        if chunk is None:
+            continue
+        if all(idx in covered for idx in chunk):
+            continue
+        chunks.append(chunk)
+        covered.update(chunk)
+    return chunks
 
 
 def _render_passage(
@@ -277,16 +370,18 @@ def cut(
     asset_number: str,
     file: str = "sources/prospectus/lines.txt",
 ) -> str:
-    """Render the summary and annex passages for one loan as passages.md text."""
+    """Render the summary, whole-loan table, and annex passages for one loan."""
     number = str(asset_number)
     blocks: list[str] = []
     passage_no = 0
     used = 0
+    covered: set[int] = set()
 
     def add(indices: list[int]) -> None:
         nonlocal used
         nonlocal passage_no
         passage_no += 1
+        covered.update(indices)
         remaining = _MAX_TOTAL_CHARS - used
         rendered = _render_passage(passage_no, indices, lines, file, remaining)
         first = indices[0] + 1
@@ -304,18 +399,21 @@ def cut(
         used += len(rendered)
 
     headers, annex_end = _annex_headers(lines)
-    summary = _summary_indices(
-        lines, number, headers[0] if headers else None
-    )
+    first_header = headers[0][0] if headers else None
+    summary = _summary_indices(lines, number, first_header)
     if summary is None:
         blocks.append("no summary section found for loan {0}\n".format(number))
     else:
         add(summary)
 
+    wl_limit = first_header if first_header is not None else len(lines)
+    for chunk in _whole_loan_table_chunks(lines, number, wl_limit, covered):
+        add(chunk)
+
     found = False
-    for position, header in enumerate(headers):
-        stop = headers[position + 1] if position + 1 < len(headers) else annex_end
-        annex = _chunk_indices(lines, header, stop, number)
+    for position, (header, id_col) in enumerate(headers):
+        stop = headers[position + 1][0] if position + 1 < len(headers) else annex_end
+        annex = _chunk_indices(lines, header, stop, number, id_col=id_col)
         if annex is None:
             continue
         add(annex)

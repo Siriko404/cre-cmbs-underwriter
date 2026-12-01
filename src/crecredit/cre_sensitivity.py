@@ -133,15 +133,19 @@ def _cap_ltv(index, prefix, tag, bp, balance_id, noi_id, cap_id):
         return rows.note(
             row_id, _reason(index.get(noi_id), "NOI missing"), [noi_id],
         )
+    if noi == 0:
+        return rows.note(
+            row_id, "not computed (NOI is zero)", [noi_id, cap_id],
+        )
+    if noi < 0:
+        return rows.note(
+            row_id, _NOI_REASON, [noi_id, cap_id],
+        )
     shocked = cap + bp / Decimal(10000)
     if shocked == 0:
         return rows.note(
             row_id, "not computed (shocked cap rate is zero)",
             [noi_id, cap_id],
-        )
-    if noi == 0:
-        return rows.note(
-            row_id, "not computed (NOI is zero)", [noi_id, cap_id],
         )
     value = balance / (noi / shocked)
     return rows.derived(

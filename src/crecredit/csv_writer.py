@@ -41,7 +41,7 @@ def write_calcs(path: Path, rows: list[dict]) -> None:
                 value = fmt_decimal(row.get("value"))
                 formula = row.get("formula", "")
                 inputs = ";".join(row.get("inputs", []))
-                note_text = ""
+                note_text = str(row.get("note") or row.get("text") or "")
             writer.writerow([
                 row.get("id", ""), value, row.get("unit", ""), formula,
                 inputs, row.get("policy_line", ""), note_text,

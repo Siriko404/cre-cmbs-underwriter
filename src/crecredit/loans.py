@@ -225,6 +225,8 @@ def _index(rows_input):
     for row in rows_input:
         if row.get("kind") != "xml":
             continue
+        if "_child_" in str(row.get("id") or ""):
+            continue
         level = row.get("level")
         if level == "loan":
             loan[row.get("element")] = row
@@ -315,45 +317,91 @@ def is_end_state(asset, codes=None):
     return False
 
 
+def _prop_raw(prop_map, element):
+    val = prop_map.get(element)
+    if isinstance(val, dict):
+        return val.get("raw_text")
+    return val
+
+
+def _prop_decimal(prop_map, element):
+    val = prop_map.get(element)
+    if isinstance(val, dict):
+        return _row_decimal(val)
+    return _decimal(val)
+
+
+def _resolve_statement(props_by_idx, indices, codes=None):
+    """Unified statement-validity resolver shared by fetch (C12) and finish
+    (B-BAR C4/C12/C13, JUDGE-RULES V3-4).
+
+    Returns (start_date, end_date, months, used_indices, staggered).
+    """
+    if not indices:
+        return None, None, None, [], False
+
+    filled_dated = []
+    coded = []
+    periods_all = []
+    for idx in indices:
+        prop = props_by_idx.get(idx, {})
+        noi = _prop_decimal(prop, _NOI)
+        first = parse_date(_prop_raw(prop, _START))
+        last = parse_date(_prop_raw(prop, _END))
+        if first is not None and last is not None:
+            periods_all.append((first, last))
+        if noi is not None and _months_between(first, last) is not None:
+            filled_dated.append((idx, first, last))
+        raw_code = str(_prop_raw(prop, _DSCR_CODE) or "").strip()
+        if raw_code:
+            try:
+                desc = _decode(_DSCR_CODE, raw_code, codes).lower()
+            except Exception:
+                desc = ""
+            coded.append((idx, raw_code, desc))
+
+    if len(indices) == 1:
+        if filled_dated:
+            idx, first, last = filled_dated[0]
+            return first, last, _months_between(first, last), [idx], False
+        return None, None, None, [], False
+
+    # Multi-property consolidated (B-BAR C13 / V3-4): all coded properties have
+    # code C and exactly one property files NOI + both dates.
+    if coded and all("consolidated" in desc for _, _, desc in coded):
+        if len(filled_dated) == 1:
+            idx, first, last = filled_dated[0]
+            return first, last, _months_between(first, last), [idx], False
+        return None, None, None, [], False
+
+    # Any other non-Full code (Average, Partial, Worst Case, None Collected, mixed)
+    if coded and not all("full" in desc for _, _, desc in coded):
+        return None, None, None, [], False
+
+    if len(filled_dated) == len(indices):
+        periods = {(f, l) for _, f, l in filled_dated}
+        if len(periods) == 1:
+            _, first, last = filled_dated[0]
+            return first, last, _months_between(first, last), list(indices), False
+        return None, None, None, [], True
+
+    if len(set(periods_all)) > 1:
+        return None, None, None, [], True
+    return None, None, None, [], False
+
+
 def has_valid_statement(asset, codes=None):
     """Return True if parsed asset dict holds a usable current operating
-    statement (B-BAR C4/C12, JUDGE-RULES).
+    statement (B-BAR C4/C12/C13, JUDGE-RULES).
     """
     props = asset.get("properties") or [] if isinstance(asset, dict) else []
     if not props:
         return False
-    code_raw = None
-    for prop in props:
-        raw = str(prop.get(_DSCR_CODE) or "").strip()
-        if raw:
-            code_raw = raw
-            break
-    consolidated = False
-    if code_raw is not None:
-        try:
-            desc = _decode(_DSCR_CODE, code_raw, codes).lower()
-            consolidated = "consolidated" in desc
-        except Exception:
-            consolidated = False
-
-    if consolidated or len(props) == 1:
-        for prop in props:
-            noi = _decimal(prop.get(_NOI))
-            first = parse_date(prop.get(_START))
-            last = parse_date(prop.get(_END))
-            if noi is not None and _months_between(first, last) is not None:
-                return True
-        return False
-
-    periods = set()
-    for prop in props:
-        noi = _decimal(prop.get(_NOI))
-        first = parse_date(prop.get(_START))
-        last = parse_date(prop.get(_END))
-        if noi is None or _months_between(first, last) is None:
-            return False
-        periods.add((first, last))
-    return len(periods) == 1
+    props_by_idx = {i: prop for i, prop in enumerate(props)}
+    first, last, months, used, _ = _resolve_statement(
+        props_by_idx, list(range(len(props))), codes=codes,
+    )
+    return first is not None and last is not None and months is not None and bool(used)
 
 
 def _filled_with_dates(properties, indices):
@@ -397,17 +445,84 @@ def _periods(properties, indices):
     return periods
 
 
-def _missing_financials(prefix, reason):
+def _occupancy_rows(prefix, occupancy_row, code_row=None, code_desc=None):
+    """Build single-property occupancy row(s) with C14 (>1 as /100) and
+    V3-3 (0 filed as 0.0%, not blank).
+    """
+    occupancy = _row_decimal(occupancy_row)
+    if occupancy is None:
+        refs = [] if occupancy_row is None else [occupancy_row["id"]]
+        return [_note(
+            "{0}_occupancy".format(prefix),
+            "not computed (occupancy missing)", refs,
+        )]
+    if occupancy > Decimal(1):
+        scaled = occupancy / Decimal(100)
+        label = "filed in percent ({0}), read as {1}".format(
+            rows.fmt_decimal(occupancy), rows.fmt_decimal(scaled),
+        )
+        occ_row = _derived(
+            "{0}_occupancy".format(prefix), scaled,
+            [occupancy_row["id"]], "{0} / 100".format(occupancy_row["id"]),
+        )
+        occ_row["note"] = label
+        fb = _note(
+            "{0}_fallback_occupancy_pct_scale".format(prefix),
+            "fallback: occupancy {0}".format(label),
+            [occupancy_row["id"]],
+            policy_line="fallback",
+        )
+        return [occ_row, fb]
+    occ_row = _derived(
+        "{0}_occupancy".format(prefix), occupancy,
+        [occupancy_row["id"]], occupancy_row["id"],
+    )
+    if occupancy == 0 and code_row is not None:
+        raw_code = str(code_row.get("raw_text") or "").strip()
+        if raw_code and code_desc:
+            occ_row["note"] = "filed as 0; servicer DSCR code: {0} ({1})".format(
+                raw_code, code_desc
+            )
+        elif raw_code:
+            occ_row["note"] = "filed as 0; servicer DSCR code: {0}".format(raw_code)
+    return [occ_row]
+
+
+def _missing_financials(prefix, reason, properties=None, indices=None, code_row=None, code_desc=None):
     result = []
-    for row_id in ("noi", "ds", "dscr", "occupancy"):
+    for row_id in ("noi", "ds", "dscr"):
         result.append(_note(
             "{0}_{1}".format(prefix, row_id),
             "not computed ({0})".format(reason), [],
         ))
+    if properties is not None and indices is not None and len(indices) == 1:
+        occ_row = properties.get(indices[0], {}).get(_OCCUPANCY)
+        if _row_decimal(occ_row) is not None:
+            result.extend(_occupancy_rows(prefix, occ_row, code_row=code_row, code_desc=code_desc))
+        elif reason == "no DSCR indicator code":
+            result.append(_note(
+                "{0}_occupancy".format(prefix),
+                "not computed ({0})".format(reason), [],
+            ))
+        else:
+            result.append(_note(
+                "{0}_occupancy".format(prefix),
+                "not computed (occupancy missing)", [],
+            ))
+    elif properties is not None and indices is not None and len(indices) > 1:
+        result.append(_note(
+            "{0}_occupancy".format(prefix),
+            "not computed (per-property occupancy)", [],
+        ))
+    else:
+        result.append(_note(
+            "{0}_occupancy".format(prefix),
+            "not computed (occupancy missing)", [],
+        ))
     return result
 
 
-def _single(properties, index, prefix):
+def _single(properties, index, prefix, code_row=None, code_desc=None):
     rows_map = properties.get(index, {})
     result = []
     noi_row = rows_map.get(_NOI)
@@ -445,18 +560,7 @@ def _single(properties, index, prefix):
                 [noi_row["id"], ds_row["id"]],
                 "{0} / {1}".format(noi_row["id"], ds_row["id"]),
             ))
-    occupancy = _row_decimal(occupancy_row)
-    if occupancy is None:
-        refs = [] if occupancy_row is None else [occupancy_row["id"]]
-        result.append(_note(
-            "{0}_occupancy".format(prefix),
-            "not computed (occupancy missing)", refs,
-        ))
-    else:
-        result.append(_derived(
-            "{0}_occupancy".format(prefix), occupancy,
-            [occupancy_row["id"]], occupancy_row["id"],
-        ))
+    result.extend(_occupancy_rows(prefix, occupancy_row, code_row=code_row, code_desc=code_desc))
     return result
 
 
@@ -551,6 +655,31 @@ def _format_valuation_dates(indices, properties, date_element):
     return "mixed dates " + ", ".join(sorted(dates)), refs
 
 
+def _format_child_valuation_dates(rows_input, date_element):
+    """B-BAR C5 addition / V3-2: collect valuation dates from child rows P-k."""
+    dates = []
+    refs = []
+    for row in rows_input:
+        if row.get("kind") != "xml":
+            continue
+        if "_child_" not in str(row.get("id") or ""):
+            continue
+        if row.get("element") != date_element:
+            continue
+        parsed = parse_date(row.get("raw_text"))
+        if parsed is None:
+            continue
+        iso = parsed.isoformat()
+        if iso not in dates:
+            dates.append(iso)
+        refs.append(row["id"])
+    if not dates:
+        return "date not filed", refs
+    if len(dates) == 1:
+        return dates[0], refs
+    return "mixed dates " + ", ".join(sorted(dates)), refs
+
+
 def aggregate(prefix, rows_input, codes=None):
     loan, properties = _index(rows_input)
     indices = sorted(properties.keys())
@@ -572,6 +701,8 @@ def aggregate(prefix, rows_input, codes=None):
     if val_mr.get("kind") == "derived":
         valuation_row = val_mr
         date_text, date_refs = _format_valuation_dates(indices, properties, _VALUATION_DATE)
+        if date_text == "date not filed":
+            date_text, date_refs = _format_child_valuation_dates(rows_input, _VALUATION_DATE)
         val_basis = _note(
             "{0}_valuation_basis".format(prefix),
             "most recent: {0}".format(date_text),
@@ -586,6 +717,8 @@ def aggregate(prefix, rows_input, codes=None):
             val_uw["formula"],
         )
         date_text, date_refs = _format_valuation_dates(indices, properties, _VALUATION_UW_DATE)
+        if date_text == "date not filed":
+            date_text, date_refs = _format_child_valuation_dates(rows_input, _VALUATION_UW_DATE)
         val_basis = _note(
             "{0}_valuation_basis".format(prefix),
             "at securitization: {0}".format(date_text),
@@ -607,12 +740,14 @@ def aggregate(prefix, rows_input, codes=None):
 
     result = [valuation_row, val_basis, val_uw, noi_uw] + extra_rows
 
-    code_row = None
+    coded_rows = []
     for index in indices:
-        code_row = properties.get(index, {}).get(_DSCR_CODE)
-        if code_row is not None and code_row.get("raw_text"):
-            break
-        code_row = None
+        cr = properties.get(index, {}).get(_DSCR_CODE)
+        if cr is not None and cr.get("raw_text"):
+            coded_rows.append((cr, _decode(_DSCR_CODE, cr.get("raw_text"), codes)))
+
+    code_row = coded_rows[0][0] if coded_rows else None
+    description = coded_rows[0][1] if coded_rows else None
 
     filled_dated = _filled_with_dates(properties, indices)
     if code_row is None:
@@ -624,28 +759,41 @@ def aggregate(prefix, rows_input, codes=None):
             if len(periods) == 1:
                 result.extend(_summed(properties, indices, prefix))
                 return result
-            result.extend(_missing_financials(prefix, "staggered property periods"))
+            result.extend(_missing_financials(
+                prefix, "staggered property periods", properties=properties, indices=indices,
+            ))
             return result
-        result.extend(_missing_financials(prefix, "no DSCR indicator code"))
+        result.extend(_missing_financials(
+            prefix, "no DSCR indicator code", properties=properties, indices=indices,
+        ))
         return result
 
-    code = code_row.get("raw_text")
-    description = _decode(_DSCR_CODE, code, codes)
+    all_consolidated = all("consolidated" in d.lower() for _, d in coded_rows)
+    all_full = all("full" in d.lower() for _, d in coded_rows)
 
-    # Consolidated handling (code checked before single-filled)
-    if "consolidated" in description.lower() or (
-        len(indices) == 1 and len(filled_dated) == 1
-    ):
-        if filled_dated:
-            result.extend(_single(properties, filled_dated[0][0], prefix))
+    # Single-property with NOI + dates (or multi-property C13 consolidated)
+    if len(indices) == 1 and len(filled_dated) == 1:
+        result.extend(_single(
+            properties, filled_dated[0][0], prefix, code_row=code_row, code_desc=description,
+        ))
+        return result
+
+    if all_consolidated:
+        if len(filled_dated) == 1:
+            result.extend(_single(
+                properties, filled_dated[0][0], prefix, code_row=code_row, code_desc=description,
+            ))
             return result
         reason = "property NOI missing" if any(
             _row_decimal(properties.get(i, {}).get(_NOI)) is None for i in indices
         ) else "statement dates missing"
-        result.extend(_missing_financials(prefix, reason))
+        result.extend(_missing_financials(
+            prefix, reason, properties=properties, indices=indices,
+            code_row=code_row, code_desc=description,
+        ))
         return result
 
-    if "full" in description.lower():
+    if all_full:
         if len(filled_dated) != len(indices) or not filled_dated:
             if any(
                 _row_decimal(properties.get(i, {}).get(_NOI)) is None for i in indices
@@ -653,23 +801,39 @@ def aggregate(prefix, rows_input, codes=None):
                 reason = "property NOI missing"
             else:
                 reason = "statement dates missing"
-            result.extend(_missing_financials(prefix, reason))
+            result.extend(_missing_financials(
+                prefix, reason, properties=properties, indices=indices,
+                code_row=code_row, code_desc=description,
+            ))
             return result
         periods = {(f, l) for _, f, l in filled_dated}
         if len(periods) != 1:
-            for row_id in ("noi", "ds", "dscr", "occupancy"):
+            for row_id in ("noi", "ds", "dscr"):
                 result.append(_note(
                     "{0}_{1}".format(prefix, row_id),
                     "not computed (staggered property periods)", [],
                 ))
+            result.append(_note(
+                "{0}_occupancy".format(prefix),
+                "not computed (per-property occupancy)" if len(indices) > 1 else "not computed (occupancy missing)",
+                [],
+            ))
             return result
         result.extend(_summed(properties, indices, prefix))
         return result
 
     reason = "not computed ({0})".format(description)
-    for row_id in ("noi", "ds", "dscr", "occupancy"):
+    for row_id in ("noi", "ds", "dscr"):
         result.append(_note(
             "{0}_{1}".format(prefix, row_id), reason, [code_row["id"]],
+        ))
+    if len(indices) == 1 and _row_decimal(properties.get(indices[0], {}).get(_OCCUPANCY)) is not None:
+        result.extend(_occupancy_rows(
+            prefix, properties[indices[0]][_OCCUPANCY], code_row=code_row, code_desc=description,
+        ))
+    else:
+        result.append(_note(
+            "{0}_occupancy".format(prefix), reason, [code_row["id"]],
         ))
     return result
 
@@ -678,45 +842,7 @@ def _statement_period(properties, indices, codes=None):
     """Return (start_date, end_date, months, prop_indices_used, staggered) for
     the current operating statement, or (None, None, None, [], staggered).
     """
-    if not indices:
-        return None, None, None, [], False
-    code_row = None
-    for index in indices:
-        code_row = properties.get(index, {}).get(_DSCR_CODE)
-        if code_row is not None and code_row.get("raw_text"):
-            break
-        code_row = None
-    consolidated = False
-    desc = ""
-    if code_row is not None:
-        try:
-            desc = _decode(_DSCR_CODE, code_row.get("raw_text"), codes).lower()
-            consolidated = "consolidated" in desc
-        except Exception:
-            consolidated = False
-
-    filled_dated = _filled_with_dates(properties, indices)
-    if consolidated or len(indices) == 1:
-        if filled_dated:
-            idx, first, last = filled_dated[0]
-            return first, last, _months_between(first, last), [idx], False
-        return None, None, None, [], False
-
-    if code_row is not None and "full" not in desc:
-        return None, None, None, [], False
-
-    if len(filled_dated) == len(indices):
-        periods = {(f, l) for _, f, l in filled_dated}
-        if len(periods) == 1:
-            _, first, last = filled_dated[0]
-            return first, last, _months_between(first, last), list(indices), False
-        return None, None, None, [], True
-
-    # Check if staggered dates exist even if some properties missing
-    periods = _periods(properties, indices)
-    if len(set(periods)) > 1:
-        return None, None, None, [], True
-    return None, None, None, [], False
+    return _resolve_statement(properties, indices, codes=codes)
 
 
 def _annualization_months(properties, indices):
