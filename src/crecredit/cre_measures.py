@@ -200,6 +200,13 @@ def _create_balance(index, prefix, mode):
         if value is None:
             return rows.note(row_id, "not computed (loan amount missing)", [])
         return rows.derived(row_id, value, [src_id], src_id)
+    trust_bal_id = prefix + "_" + _BALANCE
+    if row_number(index, trust_bal_id) is None:
+        return rows.note(
+            row_id,
+            "not computed (reportPeriodEndScheduledLoanBalanceAmount not filed)",
+            [],
+        )
     split = index.get(prefix + "_split")
     if not isinstance(split, dict):
         src_id = prefix + "_" + _BALANCE

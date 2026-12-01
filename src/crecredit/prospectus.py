@@ -439,4 +439,9 @@ def cut(
     if not found:
         blocks.append("no annex row found for loan {0}\n".format(number))
 
+    if summary is None and not found:
+        base_match = re.fullmatch(r"(\d+)[A-Za-z]+", number)
+        if base_match:
+            return cut(lines, base_match.group(1), file=file)
+
     return "".join(blocks)

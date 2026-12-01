@@ -995,6 +995,26 @@ def _c6_annual_ds(prefix, loan, share, share_refs, codes=None):
             )
             return _derived(ds_id, val, inputs, formula), fb
 
+    if total is not None and total == 0:
+        inputs = [total_row["id"]] + list(share_refs)
+        formula = "12 * {0} * {1}".format(total_row["id"], share)
+        fb = _note(
+            "{0}_fallback_ds".format(prefix),
+            "fallback: debt service from scheduled P&I x 12",
+            inputs, policy_line="fallback",
+        )
+        return _derived(ds_id, Decimal(0), inputs, formula), fb
+
+    if periodic is not None and periodic == 0:
+        inputs = [periodic_row["id"]] + list(share_refs)
+        formula = "12 * {0} * {1}".format(periodic_row["id"], share)
+        fb = _note(
+            "{0}_fallback_ds".format(prefix),
+            "fallback: debt service from securitization P&I x 12",
+            inputs, policy_line="fallback",
+        )
+        return _derived(ds_id, Decimal(0), inputs, formula), fb
+
     refs = [
         r["id"] for r in (total_row, periodic_row, sched_int_row, sched_prin_row)
         if isinstance(r, dict)

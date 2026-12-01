@@ -20,7 +20,7 @@ from . import rows
 from .mathx import constant
 
 _ID = re.compile(r"[A-Za-z0-9_-]+(?:\.[A-Za-z0-9_-]+)*")
-_TAG = re.compile(r"<[^>]*>")
+_TAG = re.compile(r"<[^>\n]*>")
 _NON_ALNUM = re.compile(r"[^a-z0-9]+")
 _CELL_REF = re.compile(r"^([A-Za-z]+)(\d+)$")
 _REL_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"

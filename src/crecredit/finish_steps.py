@@ -411,7 +411,12 @@ def rate_row(prefix: str, xml_rows: list[dict]) -> list[dict]:
     source = next((row for row in xml_rows if row.get("id") == source_id), None)
     value = _decimal(source.get("value")) if source else None
     if value is None:
-        return []
+        return [rows.note(
+            prefix + "_rate",
+            "not computed (reportPeriodInterestRatePercentage not filed)",
+            [],
+            "ratio",
+        )]
     if value > Decimal(1):
         scaled = value / Decimal(100)
         label = "filed in percent ({0}), read as {1}".format(
@@ -503,7 +508,17 @@ def _compute_loan(data_rows: list[dict], request: dict, pol: dict) -> list[dict]
                 ))
                 break
 
-    aggregate = loans.aggregate(prefix, statement_xml, codes)
+    # V3-2 / C5: child P-k valuation dates apply only when a child row P-k was drawn and resolved to parent P
+    drawn_asset = request.get("drawn_asset")
+    is_child_drawn = (
+        drawn_asset is not None
+        and str(drawn_asset).strip() != ""
+        and str(drawn_asset).strip() != str(request.get("asset") or "").strip()
+    )
+    agg_xml = statement_xml if is_child_drawn else [
+        r for r in statement_xml if "_child_" not in str(r.get("id") or "")
+    ]
+    aggregate = loans.aggregate(prefix, agg_xml, codes)
 
     # Task 79: if loanStructureCode is absent from latest filing, borrow from latest earlier fetched filing
     split_xml = list(xml_rows)
